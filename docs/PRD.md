@@ -6,15 +6,15 @@
 
 ## 1. 产品定位
 
-mini-chat 是一个自托管的轻量即时通讯应用：Flutter 多端客户端 + Node.js/SQLite 服务端。面向个人或小团队，在单机或局域网即可运行，不依赖第三方云服务。
+mini-chat 是一个自托管的轻量即时通讯应用：Flutter 多端客户端 + Go/SQLite 服务端。面向个人或小团队，在单机或局域网即可运行，不依赖第三方云服务。
 
 ## 2. 已确认的产品决策
 
 | 决策项 | 结论 |
 | --- | --- |
 | 客户端 | Flutter，首期目标 Windows 桌面、Android、Web；iOS 需 macOS 构建，暂不交付 |
-| 服务端 | Node.js + TypeScript + Fastify |
-| 数据库 | SQLite（better-sqlite3，WAL 模式），文件存放 `server/data/` |
+| 服务端 | Go 1.22+（标准库 `net/http` + `gorilla/websocket`） |
+| 数据库 | SQLite（`modernc.org/sqlite` 纯 Go 驱动，WAL 模式），文件存放 `server/data/` |
 | 实时通信 | WebSocket（`@fastify/websocket`） |
 | 鉴权 | 用户名 + 密码，bcrypt 哈希，JWT（7 天） |
 | 登录方式 | 用户名 + 密码，注册时昵称必填；不做邮箱/第三方登录 |
@@ -75,8 +75,8 @@ Flutter Client (Windows / Android / Web)
   │  REST (auth / conversations / history / read)
   │  WebSocket (message.new / presence / heartbeat)
   ▼
-Node.js + Fastify + @fastify/websocket
-  │  JWT auth / zod validation / rate limit
+Go 1.22+ (net/http + gorilla/websocket)
+  │  JWT auth / 手写参数校验 / 内存限流
   ▼
 SQLite (WAL) — users / conversations / conversation_members / messages
 ```
@@ -97,7 +97,7 @@ SQLite (WAL) — users / conversations / conversation_members / messages
 ```text
 mini-chat/
 ├─ app/                # Flutter 客户端
-├─ server/             # Node 后端
+├─ server/             # Go 后端
 │  ├─ src/
 │  └─ data/            # SQLite 文件（gitignore）
 ├─ docs/
@@ -112,14 +112,14 @@ mini-chat/
 | 阶段 | 内容 | 负责 |
 | --- | --- | --- |
 | M0 | PRD、协议契约、仓库初始化 | 协调者 |
-| M1 | Node/SQLite 后端（REST + WebSocket + e2e 测试） | 后端 agent |
+| M1 | Go/SQLite 后端（REST + WebSocket + e2e 测试） | 后端 agent |
 | M2 | Flutter 客户端（认证、会话、聊天、群聊、在线状态） | 客户端 agent |
 | M3 | 分支合并、端到端联调、修复契约偏差 | 协调者 + 集成 agent |
 | M4 | 构建验证（Windows debug/APK 可选）、README、演示账号 | 集成 agent |
 
 ## 11. 整体验收标准
 
-1. 后端 `npm test` 全绿，覆盖认证、私聊、群聊、消息分页、已读、在线状态与 WS 实时收发。
+1. 后端 `go test ./...` 全绿，覆盖认证、私聊、群聊、消息分页、已读、在线状态与 WS 实时收发。
 2. Flutter 端 `flutter analyze` 无 error、`flutter test` 全绿、`flutter build windows --debug` 成功。
 3. 两个客户端用不同账号登录后，能看到彼此在线，私聊消息实时到达，在线状态实时变化。
 4. 第三个账号可被拉入群聊并实时收到群消息。

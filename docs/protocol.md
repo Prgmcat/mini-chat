@@ -394,7 +394,7 @@ CREATE INDEX idx_members_user ON conversation_members(user_id);
 
 ## 7. 演示数据
 
-后端提供 seed 脚本（`npm run seed`），幂等创建：
+后端提供 seed 命令（`go run ./cmd/seed`），幂等创建：
 
 | 用户名 | 密码 | 昵称 |
 | --- | --- | --- |
