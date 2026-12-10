@@ -50,8 +50,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   void dispose() {
     _scrollController.removeListener(_handleScroll);
     _scrollController.dispose();
-    if (_activeController?.state == widget.conversationId) {
-      _activeController!.state = null;
+    final activeController = _activeController;
+    if (activeController != null &&
+        activeController.state == widget.conversationId) {
+      // Modifying a provider during dispose is not allowed (the widget tree is
+      // still being torn down). Clear it after the current frame instead, and
+      // only if no other chat page has claimed the slot in the meantime.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (activeController.state == widget.conversationId) {
+          activeController.state = null;
+        }
+      });
     }
     super.dispose();
   }
