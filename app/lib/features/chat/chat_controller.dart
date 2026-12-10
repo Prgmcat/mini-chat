@@ -163,7 +163,7 @@ class ChatController extends StateNotifier<ChatState> {
 
   Future<void> send(String rawContent) async {
     final content = rawContent.trim();
-    if (content.isEmpty || content.length > 2000) return;
+    if (content.isEmpty || content.runes.length > 2000) return;
     final me = _ref.read(sessionProvider).user;
     final clientId = const Uuid().v4();
     final local = ChatMessage(

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../core/api_client.dart';
+import '../../core/api_exception.dart';
 import '../../core/models/user.dart';
 import '../../core/token_store.dart';
 
@@ -67,8 +68,15 @@ class SessionController extends StateNotifier<SessionState> {
       final user = await _api.me();
       if (!mounted) return;
       state = SessionState.authenticated(user: user, token: token);
+    } on ApiException catch (error) {
+      // 只有 token 真正失效时才清除；网络 / 服务端暂时不可用时保留 token，
+      // 下次启动或恢复连接后仍可自动登录。
+      if (error.code == 'UNAUTHORIZED' || error.statusCode == 401) {
+        await _tokenStore.clear();
+      }
+      if (!mounted) return;
+      state = const SessionState.unauthenticated();
     } catch (_) {
-      await _tokenStore.clear();
       if (!mounted) return;
       state = const SessionState.unauthenticated();
     }

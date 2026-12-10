@@ -208,8 +208,8 @@ token 无效：`401 UNAUTHORIZED`。
 { "name": "项目讨论", "memberIds": [2, 3] }
 ```
 
-- 创建者自动成为成员；`memberIds` 去重、排除创建者本人。
-- `memberIds` 至少 1 个合法用户；不存在/重复的用户 id 报 `400 INVALID_REQUEST`。
+- 创建者自动成为成员；`memberIds` 中若包含创建者本人则忽略。
+- `memberIds` 不能包含重复 id，且至少包含 1 个其他合法用户；重复或不存在的用户 id 报 `400 INVALID_REQUEST`。
 - 成功：`201`，响应 `{ "conversation": { /* Conversation */ } }`
 
 #### GET `/api/conversations/:id/messages`
