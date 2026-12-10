@@ -35,7 +35,9 @@ class ChatMessage {
   final String content;
   final DateTime createdAt;
 
-  /// WS 发送时客户端生成、由服务端原样回传。
+  /// 客户端生成的幂等标识。
+  ///
+  /// 协议 v1.1 起服务端会在 REST 历史与 WS 广播中返回；旧历史可能为 null。
   final String? clientId;
 
   /// 仅本地状态，服务端消息恒为 [MessageStatus.sent]。
@@ -49,6 +51,9 @@ class ChatMessage {
     String? clientId,
     MessageStatus status = MessageStatus.sent,
   }) {
+    // 显式参数优先（兼容 WS 解析等调用方），否则读取协议 v1.1 的 JSON 字段。
+    final resolvedClientId =
+        _nonEmptyClientId(clientId) ?? _nonEmptyClientId(json['clientId']);
     return ChatMessage(
       id: jsonInt(json['id']),
       conversationId: jsonInt(json['conversationId']),
@@ -58,7 +63,7 @@ class ChatMessage {
       type: (json['type'] ?? 'text').toString(),
       content: (json['content'] ?? '').toString(),
       createdAt: jsonDate(json['createdAt']) ?? DateTime.now().toUtc(),
-      clientId: clientId,
+      clientId: resolvedClientId,
       status: status,
     );
   }
@@ -87,4 +92,10 @@ class ChatMessage {
   String toString() =>
       'ChatMessage(id: $id, conversationId: $conversationId, senderId: $senderId, '
       'clientId: $clientId, status: $status)';
+}
+
+String? _nonEmptyClientId(dynamic value) {
+  if (value == null) return null;
+  final text = value.toString();
+  return text.isEmpty ? null : text;
 }

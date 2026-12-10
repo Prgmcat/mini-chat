@@ -26,6 +26,28 @@ class RealtimeError {
   final String? clientId;
 }
 
+/// 解析 WS `message.new` 事件。
+///
+/// 协议 v1.1：`message.clientId` 为权威值；缺失时回退顶层 `clientId`
+///（兼容旧服务端）。`message` 不是对象时返回 null。
+ChatMessage? parseMessageNewEvent(Map<String, dynamic> event) {
+  final raw = event['message'];
+  if (raw is! Map) return null;
+  final messageJson = jsonMap(raw);
+  final messageClientId = _nonEmptyId(messageJson['clientId']);
+  final eventClientId = _nonEmptyId(event['clientId']);
+  return ChatMessage.fromJson(
+    messageJson,
+    clientId: messageClientId ?? eventClientId,
+  );
+}
+
+String? _nonEmptyId(dynamic value) {
+  if (value == null) return null;
+  final text = value.toString();
+  return text.isEmpty ? null : text;
+}
+
 /// 把 WS 原始事件翻译为业务事件流。
 class RealtimeService {
   RealtimeService();
@@ -97,14 +119,9 @@ class RealtimeService {
   void _handleEvent(Map<String, dynamic> event) {
     switch (event['type']) {
       case 'message.new':
-        final raw = event['message'];
-        if (raw is Map) {
-          _messages.add(
-            ChatMessage.fromJson(
-              jsonMap(raw),
-              clientId: event['clientId']?.toString(),
-            ),
-          );
+        final message = parseMessageNewEvent(event);
+        if (message != null) {
+          _messages.add(message);
         }
         break;
       case 'presence.snapshot':

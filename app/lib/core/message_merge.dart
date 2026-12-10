@@ -51,10 +51,11 @@ List<ChatMessage> mergeMessages(
 
 /// 用服务端历史消解本地乐观消息，返回仍需保留的本地消息。
 ///
-/// 规则：
+/// 规则（协议 v1.1）：
 /// - 有 `clientId` 的服务端消息只做精确匹配，每条最多消费一条同 `clientId` 的本地消息；
-/// - 没有 `clientId` 的历史消息才做一次一对一模糊匹配（同发送者 + 同内容 + 5 分钟内），
-///   且优先消费时间最接近的那条本地消息；
+/// - 带 `clientId` 的本地消息不得参与模糊匹配，避免被旧历史（`clientId` 为 null）误消解；
+/// - 仅当服务端与本地消息都没有 `clientId` 时，才做一次一对一模糊匹配
+///   （同发送者 + 同内容 + 5 分钟内），且优先消费时间最接近的那条本地消息；
 /// - 每条服务端消息最多消费一条本地消息，避免相同文本的多条 pending 被一并丢弃。
 List<ChatMessage> reconcileLocalMessages({
   required Iterable<ChatMessage> serverMessages,
@@ -72,7 +73,7 @@ List<ChatMessage> reconcileLocalMessages({
   // 1) clientId 精确关联优先。
   for (final serverMessage in server) {
     final clientId = serverMessage.clientId;
-    if (clientId == null || clientId.isEmpty) continue;
+    if (!_hasClientId(serverMessage)) continue;
     for (var index = 0; index < locals.length; index++) {
       if (consumedLocals.contains(index)) continue;
       if (locals[index].clientId == clientId) {
@@ -82,17 +83,18 @@ List<ChatMessage> reconcileLocalMessages({
     }
   }
 
-  // 2) 仅对没有 clientId 的历史消息做一对一模糊匹配。
+  // 2) 仅当服务端与本地消息都没有 clientId 时，才做一对一模糊匹配。
   const int maxDeltaSeconds = 300;
   for (final serverMessage in server) {
-    final clientId = serverMessage.clientId;
-    if (clientId != null && clientId.isNotEmpty) continue;
+    if (_hasClientId(serverMessage)) continue;
 
     int? bestIndex;
     var bestDelta = maxDeltaSeconds + 1;
     for (var index = 0; index < locals.length; index++) {
       if (consumedLocals.contains(index)) continue;
       final local = locals[index];
+      // 带 clientId 的本地消息只能通过精确匹配消解。
+      if (_hasClientId(local)) continue;
       if (local.senderId != serverMessage.senderId) continue;
       if (local.content != serverMessage.content) continue;
       final delta =
@@ -110,6 +112,11 @@ List<ChatMessage> reconcileLocalMessages({
     for (var index = 0; index < locals.length; index++)
       if (!consumedLocals.contains(index)) locals[index],
   ];
+}
+
+bool _hasClientId(ChatMessage message) {
+  final clientId = message.clientId;
+  return clientId != null && clientId.isNotEmpty;
 }
 
 int? lowestServerId(Iterable<ChatMessage> messages) {

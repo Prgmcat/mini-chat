@@ -22,7 +22,7 @@ ChatMessage serverMessage(
 }
 
 ChatMessage localMessage(
-  String clientId, {
+  String? clientId, {
   DateTime? createdAt,
   MessageStatus status = MessageStatus.pending,
   String content = 'local',
@@ -126,7 +126,7 @@ void main() {
   group('reconcileLocalMessages', () {
     final base = DateTime.utc(2026, 1, 1, 8);
 
-    test('两条相同文本只消费一条服务端消息，未确认的保留', () {
+    test('两条相同文本只有对应 clientId 的本地消息被移除', () {
       final first = localMessage(
         'c-1',
         content: 'ok',
@@ -142,6 +142,7 @@ void main() {
       );
       final server = serverMessage(
         10,
+        clientId: 'c-2',
         content: 'ok',
         senderId: 2,
         createdAt: base.add(const Duration(seconds: 10)),
@@ -150,6 +151,54 @@ void main() {
       final kept = reconcileLocalMessages(
         serverMessages: [server],
         localMessages: [first, confirmed],
+      );
+
+      expect(kept, hasLength(1));
+      expect(kept.single.clientId, 'c-1');
+      expect(kept.single.status, MessageStatus.failed);
+    });
+
+    test('历史消息带 clientId 时精确消解', () {
+      final local = localMessage(
+        'c-1',
+        content: 'ok',
+        senderId: 2,
+        createdAt: base,
+      );
+      final history = serverMessage(
+        10,
+        clientId: 'c-1',
+        content: 'ok',
+        senderId: 2,
+        createdAt: base.add(const Duration(seconds: 2)),
+      );
+
+      final kept = reconcileLocalMessages(
+        serverMessages: [history],
+        localMessages: [local],
+      );
+
+      expect(kept, isEmpty);
+    });
+
+    test('旧历史 clientId=null 不消费带 clientId 的 pending', () {
+      final local = localMessage(
+        'c-1',
+        content: 'ok',
+        senderId: 2,
+        createdAt: base,
+        status: MessageStatus.failed,
+      );
+      final oldHistory = serverMessage(
+        10,
+        content: 'ok',
+        senderId: 2,
+        createdAt: base,
+      );
+
+      final kept = reconcileLocalMessages(
+        serverMessages: [oldHistory],
+        localMessages: [local],
       );
 
       expect(kept, hasLength(1));
@@ -211,9 +260,9 @@ void main() {
       expect(kept.single.clientId, 'c-1');
     });
 
-    test('无 clientId 的历史消息一对一模糊匹配消费一条', () {
+    test('本地与历史都没有 clientId 时一对一模糊匹配消费一条', () {
       final local = localMessage(
-        'c-1',
+        null,
         content: 'ok',
         senderId: 2,
         createdAt: base,
@@ -235,7 +284,7 @@ void main() {
 
     test('无 clientId 时不同内容、不同发送者或超时都不匹配', () {
       final local = localMessage(
-        'c-1',
+        null,
         content: 'ok',
         senderId: 2,
         createdAt: base,
@@ -277,7 +326,7 @@ void main() {
 
     test('精确匹配与模糊匹配可分别消费不同的本地消息', () {
       final first = localMessage(
-        'c-1',
+        null,
         content: 'ok',
         senderId: 2,
         createdAt: base,
@@ -314,19 +363,19 @@ void main() {
     test('多条本地消息与少量服务端消息：每条服务端最多消费一条', () {
       final locals = [
         localMessage(
-          'c-1',
+          null,
           content: 'ok',
           senderId: 2,
           createdAt: base,
         ),
         localMessage(
-          'c-2',
+          null,
           content: 'ok',
           senderId: 2,
           createdAt: base.add(const Duration(seconds: 1)),
         ),
         localMessage(
-          'c-3',
+          null,
           content: 'ok',
           senderId: 2,
           createdAt: base.add(const Duration(seconds: 2)),
@@ -353,7 +402,7 @@ void main() {
       );
 
       expect(kept, hasLength(1));
-      expect(kept.single.clientId, 'c-1');
+      expect(kept.single.createdAt, base);
     });
   });
 }
