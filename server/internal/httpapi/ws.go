@@ -164,25 +164,24 @@ func (s *Server) handleSendMessage(c *realtime.Client, user *model.User, event w
 	}
 
 	createdAt := model.Now()
-	messageID, err := s.store.InsertMessage(ctx, event.ConversationID, user.ID, content, clientID, createdAt)
+	msg, duplicated, err := s.store.CreateMessageIdempotent(ctx, event.ConversationID, user.ID, content, clientID, createdAt)
 	if err != nil {
 		log.Printf("ws insert message: %v", err)
 		c.Send(wsErrorPayload("INTERNAL", "internal server error", clientID))
 		return
 	}
-
-	msg := model.Message{
-		ID:                messageID,
-		ConversationID:    event.ConversationID,
-		SenderID:          user.ID,
-		SenderNickname:    user.Nickname,
-		SenderAvatarColor: user.AvatarColor,
-		Type:              "text",
-		Content:           content,
-		CreatedAt:         createdAt,
-		ClientID:          &clientID,
+	if duplicated && msg.ConversationID != event.ConversationID {
+		c.Send(wsErrorPayload("INVALID_REQUEST", "clientId already used in another conversation", clientID))
+		return
 	}
-	payload := encodeJSON(messageNew{Type: "message.new", ClientID: clientID, Message: msg})
+
+	payload := encodeJSON(messageNew{Type: "message.new", ClientID: clientID, Message: *msg})
+	if duplicated {
+		// Retry of an already stored send: confirm to the sender's own
+		// connections only and do not broadcast to other members again.
+		s.hub.SendToUsers([]int64{user.ID}, payload)
+		return
+	}
 	// Persisted before broadcast; includes the sender's other connections.
 	s.hub.SendToUsers(memberIDs, payload)
 }

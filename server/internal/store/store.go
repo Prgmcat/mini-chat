@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -120,6 +121,27 @@ func (s *Store) migrate(ctx context.Context) error {
 	// the column, so add it in place without rebuilding the table.
 	if err := s.ensureColumn(ctx, "messages", "client_id", "TEXT"); err != nil {
 		return err
+	}
+	// v1.2: (sender_id, client_id) is the idempotency key. Legacy rows may
+	// already contain duplicates, in which case the index cannot be built;
+	// keep the data and rely on the transactional insert path instead.
+	if err := s.ensureClientIDIndex(ctx); err != nil {
+		return err
+	}
+	return nil
+}
+
+const clientIDIndexName = "idx_messages_sender_client"
+
+func (s *Store) ensureClientIDIndex(ctx context.Context) error {
+	const stmt = `CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_sender_client
+		ON messages(sender_id, client_id) WHERE client_id IS NOT NULL`
+	if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+		if isUniqueViolation(err) {
+			log.Printf("WARN: skipping unique index %s: existing messages contain duplicate (sender_id, client_id) pairs; application-level idempotency remains active: %v", clientIDIndexName, err)
+			return nil
+		}
+		return fmt.Errorf("create %s: %w", clientIDIndexName, err)
 	}
 	return nil
 }
@@ -450,9 +472,17 @@ func (s *Store) memberLastRead(ctx context.Context, convID, userID int64) (int64
 	return lastRead, nil
 }
 
-const lastMessageSelect = `SELECT m.id, m.conversation_id, m.sender_id, u.nickname, u.avatar_color, m.type, m.content, m.client_id, m.created_at
-	FROM messages m JOIN users u ON u.id = m.sender_id
-	WHERE m.conversation_id = ? ORDER BY m.id DESC LIMIT 1`
+const messageSelectColumns = `m.id, m.conversation_id, m.sender_id, u.nickname, u.avatar_color, m.type, m.content, m.client_id, m.created_at`
+
+const messageFromJoin = ` FROM messages m JOIN users u ON u.id = m.sender_id `
+
+const lastMessageSelect = `SELECT ` + messageSelectColumns + messageFromJoin +
+	`WHERE m.conversation_id = ? ORDER BY m.id DESC LIMIT 1`
+
+const messageByIDSelect = `SELECT ` + messageSelectColumns + messageFromJoin + `WHERE m.id = ?`
+
+const messageBySenderClientSelect = `SELECT ` + messageSelectColumns + messageFromJoin +
+	`WHERE m.sender_id = ? AND m.client_id = ? ORDER BY m.id ASC LIMIT 1`
 
 func scanMessage(row interface{ Scan(...any) error }) (*model.Message, error) {
 	var (
@@ -478,6 +508,12 @@ func (s *Store) lastMessage(ctx context.Context, convID int64) (*model.Message, 
 		return nil, nil
 	}
 	return msg, err
+}
+
+// MessageBySenderClientID returns the message stored for the sender's
+// clientId, or ErrNotFound when no such message exists.
+func (s *Store) MessageBySenderClientID(ctx context.Context, senderID int64, clientID string) (*model.Message, error) {
+	return scanMessage(s.db.QueryRowContext(ctx, messageBySenderClientSelect, senderID, clientID))
 }
 
 func (s *Store) unreadCount(ctx context.Context, convID, userID, lastRead int64) (int, error) {
@@ -597,6 +633,56 @@ func (s *Store) InsertMessage(ctx context.Context, convID, senderID int64, conte
 		return 0, fmt.Errorf("message id: %w", err)
 	}
 	return id, nil
+}
+
+// CreateMessageIdempotent persists a message keyed by (senderID, clientID).
+// When the key already exists it returns the stored message with duplicated
+// set to true and writes nothing.
+func (s *Store) CreateMessageIdempotent(ctx context.Context, convID, senderID int64, content, clientID, createdAt string) (*model.Message, bool, error) {
+	if clientID == "" {
+		return nil, false, errors.New("clientID is required")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, false, fmt.Errorf("begin message tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	existing, err := scanMessage(tx.QueryRowContext(ctx, messageBySenderClientSelect, senderID, clientID))
+	switch {
+	case err == nil:
+		return existing, true, nil
+	case !errors.Is(err, ErrNotFound):
+		return nil, false, fmt.Errorf("look up message by client id: %w", err)
+	}
+
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO messages (conversation_id, sender_id, type, content, client_id, created_at) VALUES (?, ?, 'text', ?, ?, ?)`,
+		convID, senderID, content, clientID, createdAt)
+	if err != nil {
+		if isUniqueViolation(err) {
+			// Another writer won the race between lookup and insert.
+			_ = tx.Rollback()
+			msg, lookupErr := s.MessageBySenderClientID(ctx, senderID, clientID)
+			if lookupErr != nil {
+				return nil, false, fmt.Errorf("load concurrently inserted message: %w", lookupErr)
+			}
+			return msg, true, nil
+		}
+		return nil, false, fmt.Errorf("insert message: %w", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return nil, false, fmt.Errorf("message id: %w", err)
+	}
+	msg, err := scanMessage(tx.QueryRowContext(ctx, messageByIDSelect, id))
+	if err != nil {
+		return nil, false, fmt.Errorf("load inserted message: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, false, fmt.Errorf("commit message: %w", err)
+	}
+	return msg, false, nil
 }
 
 // MessagesPage returns up to limit messages older than beforeID (when > 0) in
