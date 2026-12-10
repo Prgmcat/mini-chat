@@ -80,6 +80,9 @@ class ChatController extends StateNotifier<ChatState> {
       : _ref = ref,
         super(const ChatState());
 
+  /// 重连补拉时最多向前翻的页数，避免异常情况下无限翻页。
+  static const int maxBackfillPages = 20;
+
   final Ref _ref;
   final int conversationId;
   final Map<String, Timer> _ackTimers = <String, Timer>{};
@@ -263,17 +266,19 @@ class ChatController extends StateNotifier<ChatState> {
   Future<void> _syncAfterReconnect() async {
     try {
       final previousHighest = highestServerId(state.messages);
+      final previousLowest = lowestServerId(state.messages);
       var page = await _api.messages(conversationId, limit: 30);
       final collected = <ChatMessage>[...page.messages];
 
-      // 离线消息可能超过一页，持续向前翻页直到与本地已有消息衔接。
+      // 离线消息可能超过一页，持续向前翻页：
+      // - 本地已有服务端消息时，翻到与本地最新消息衔接即可；
+      // - 空会话没有锚点（previousHighest == null），需要一直翻到会话开头，
+      //   否则最早的消息会永久缺失在本次会话内。
       var guard = 0;
-      while (previousHighest != null &&
-          page.hasMore &&
-          guard < 20 &&
-          (lowestServerId(page.messages) ?? 0) > previousHighest) {
+      while (page.hasMore && guard < maxBackfillPages) {
         final pageLowest = lowestServerId(page.messages);
         if (pageLowest == null) break;
+        if (previousHighest != null && pageLowest <= previousHighest) break;
         page = await _api.messages(
           conversationId,
           beforeId: pageLowest,
@@ -284,8 +289,24 @@ class ChatController extends StateNotifier<ChatState> {
       }
 
       if (!_attached || !mounted) return;
+      final pageLowest = lowestServerId(page.messages);
+      final reachedLocalHistory = previousHighest != null &&
+          pageLowest != null &&
+          pageLowest <= previousHighest;
+      // 补拉后是否还有更早的消息可加载：
+      // - 因安全上限停下时，page.hasMore 仍表示还有未取的消息；
+      // - 已与本地历史衔接时，只有翻过了本地最早一条，page.hasMore 才描述
+      //   最终状态里更早的消息；否则最早一条没有变化，沿用补拉前的 hasMore。
+      final bool hasMore;
+      if (!reachedLocalHistory ||
+          (previousLowest != null && pageLowest <= previousLowest)) {
+        hasMore = page.hasMore;
+      } else {
+        hasMore = state.hasMore;
+      }
       state = state.copyWith(
         messages: mergeMessages(state.messages, collected),
+        hasMore: hasMore,
       );
       _reconcileLocalWithServer();
       await _markReadUpToLatest();
