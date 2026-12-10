@@ -105,6 +105,7 @@ func (s *Store) migrate(ctx context.Context) error {
 			sender_id INTEGER NOT NULL REFERENCES users(id),
 			type TEXT NOT NULL DEFAULT 'text',
 			content TEXT NOT NULL,
+			client_id TEXT,
 			created_at TEXT NOT NULL
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_conversation_id ON messages(conversation_id, id)`,
@@ -114,6 +115,49 @@ func (s *Store) migrate(ctx context.Context) error {
 		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("migrate: %w", err)
 		}
+	}
+	// v1.1: persist the sender-supplied clientId. Existing databases predate
+	// the column, so add it in place without rebuilding the table.
+	if err := s.ensureColumn(ctx, "messages", "client_id", "TEXT"); err != nil {
+		return err
+	}
+	return nil
+}
+
+// ensureColumn adds column to table when it does not exist yet.
+func (s *Store) ensureColumn(ctx context.Context, table, column, columnType string) error {
+	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`PRAGMA table_info("%s")`, table))
+	if err != nil {
+		return fmt.Errorf("inspect %s columns: %w", table, err)
+	}
+	found := false
+	for rows.Next() {
+		var (
+			cid          int
+			name         string
+			colType      string
+			notNull      int
+			defaultValue sql.NullString
+			pk           int
+		)
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &defaultValue, &pk); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan %s columns: %w", table, err)
+		}
+		if name == column {
+			found = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("iterate %s columns: %w", table, err)
+	}
+	rows.Close()
+	if found {
+		return nil
+	}
+	if _, err := s.db.ExecContext(ctx, fmt.Sprintf(`ALTER TABLE "%s" ADD COLUMN "%s" %s`, table, column, columnType)); err != nil {
+		return fmt.Errorf("add %s.%s: %w", table, column, err)
 	}
 	return nil
 }
@@ -406,18 +450,24 @@ func (s *Store) memberLastRead(ctx context.Context, convID, userID int64) (int64
 	return lastRead, nil
 }
 
-const lastMessageSelect = `SELECT m.id, m.conversation_id, m.sender_id, u.nickname, u.avatar_color, m.type, m.content, m.created_at
+const lastMessageSelect = `SELECT m.id, m.conversation_id, m.sender_id, u.nickname, u.avatar_color, m.type, m.content, m.client_id, m.created_at
 	FROM messages m JOIN users u ON u.id = m.sender_id
 	WHERE m.conversation_id = ? ORDER BY m.id DESC LIMIT 1`
 
 func scanMessage(row interface{ Scan(...any) error }) (*model.Message, error) {
-	var m model.Message
-	err := row.Scan(&m.ID, &m.ConversationID, &m.SenderID, &m.SenderNickname, &m.SenderAvatarColor, &m.Type, &m.Content, &m.CreatedAt)
+	var (
+		m        model.Message
+		clientID sql.NullString
+	)
+	err := row.Scan(&m.ID, &m.ConversationID, &m.SenderID, &m.SenderNickname, &m.SenderAvatarColor, &m.Type, &m.Content, &clientID, &m.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
+	}
+	if clientID.Valid {
+		m.ClientID = &clientID.String
 	}
 	return &m, nil
 }
@@ -529,11 +579,16 @@ func (s *Store) ListConversationViews(ctx context.Context, viewerID int64) ([]*m
 
 // ---------------------------------------------------------------- messages
 
-// InsertMessage persists a text message and returns its id.
-func (s *Store) InsertMessage(ctx context.Context, convID, senderID int64, content, createdAt string) (int64, error) {
+// InsertMessage persists a text message and returns its id. An empty clientID
+// is stored as NULL (legacy or server-generated messages).
+func (s *Store) InsertMessage(ctx context.Context, convID, senderID int64, content, clientID, createdAt string) (int64, error) {
+	var clientArg any
+	if clientID != "" {
+		clientArg = clientID
+	}
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO messages (conversation_id, sender_id, type, content, created_at) VALUES (?, ?, 'text', ?, ?)`,
-		convID, senderID, content, createdAt)
+		`INSERT INTO messages (conversation_id, sender_id, type, content, client_id, created_at) VALUES (?, ?, 'text', ?, ?, ?)`,
+		convID, senderID, content, clientArg, createdAt)
 	if err != nil {
 		return 0, fmt.Errorf("insert message: %w", err)
 	}
@@ -547,7 +602,7 @@ func (s *Store) InsertMessage(ctx context.Context, convID, senderID int64, conte
 // MessagesPage returns up to limit messages older than beforeID (when > 0) in
 // ascending id order. hasMore reports whether older messages exist.
 func (s *Store) MessagesPage(ctx context.Context, convID, beforeID int64, limit int) ([]model.Message, bool, error) {
-	query := `SELECT m.id, m.conversation_id, m.sender_id, u.nickname, u.avatar_color, m.type, m.content, m.created_at
+	query := `SELECT m.id, m.conversation_id, m.sender_id, u.nickname, u.avatar_color, m.type, m.content, m.client_id, m.created_at
 		FROM messages m JOIN users u ON u.id = m.sender_id
 		WHERE m.conversation_id = ?`
 	args := []any{convID}
@@ -566,9 +621,15 @@ func (s *Store) MessagesPage(ctx context.Context, convID, beforeID int64, limit 
 
 	messages := make([]model.Message, 0, limit+1)
 	for rows.Next() {
-		var m model.Message
-		if err := rows.Scan(&m.ID, &m.ConversationID, &m.SenderID, &m.SenderNickname, &m.SenderAvatarColor, &m.Type, &m.Content, &m.CreatedAt); err != nil {
+		var (
+			m        model.Message
+			clientID sql.NullString
+		)
+		if err := rows.Scan(&m.ID, &m.ConversationID, &m.SenderID, &m.SenderNickname, &m.SenderAvatarColor, &m.Type, &m.Content, &clientID, &m.CreatedAt); err != nil {
 			return nil, false, fmt.Errorf("scan message: %w", err)
+		}
+		if clientID.Valid {
+			m.ClientID = &clientID.String
 		}
 		messages = append(messages, m)
 	}

@@ -42,14 +42,15 @@ func (u *User) Public() UserPublic {
 
 // Message is the message shape returned by REST and WebSocket.
 type Message struct {
-	ID                int64  `json:"id"`
-	ConversationID    int64  `json:"conversationId"`
-	SenderID          int64  `json:"senderId"`
-	SenderNickname    string `json:"senderNickname"`
-	SenderAvatarColor string `json:"senderAvatarColor"`
-	Type              string `json:"type"`
-	Content           string `json:"content"`
-	CreatedAt         string `json:"createdAt"`
+	ID                int64   `json:"id"`
+	ConversationID    int64   `json:"conversationId"`
+	SenderID          int64   `json:"senderId"`
+	SenderNickname    string  `json:"senderNickname"`
+	SenderAvatarColor string  `json:"senderAvatarColor"`
+	Type              string  `json:"type"`
+	Content           string  `json:"content"`
+	CreatedAt         string  `json:"createdAt"`
+	ClientID          *string `json:"clientId"`
 }
 
 // Conversation is the conversation shape returned by the API.

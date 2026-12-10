@@ -2,6 +2,8 @@ package httpapi_test
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +22,7 @@ import (
 	"mini-chat/server/internal/auth"
 	"mini-chat/server/internal/config"
 	"mini-chat/server/internal/httpapi"
+	"mini-chat/server/internal/model"
 	"mini-chat/server/internal/realtime"
 	"mini-chat/server/internal/store"
 )
@@ -160,14 +163,15 @@ type userDTO struct {
 }
 
 type messageDTO struct {
-	ID                int64  `json:"id"`
-	ConversationID    int64  `json:"conversationId"`
-	SenderID          int64  `json:"senderId"`
-	SenderNickname    string `json:"senderNickname"`
-	SenderAvatarColor string `json:"senderAvatarColor"`
-	Type              string `json:"type"`
-	Content           string `json:"content"`
-	CreatedAt         string `json:"createdAt"`
+	ID                int64   `json:"id"`
+	ConversationID    int64   `json:"conversationId"`
+	SenderID          int64   `json:"senderId"`
+	SenderNickname    string  `json:"senderNickname"`
+	SenderAvatarColor string  `json:"senderAvatarColor"`
+	Type              string  `json:"type"`
+	Content           string  `json:"content"`
+	CreatedAt         string  `json:"createdAt"`
+	ClientID          *string `json:"clientId"`
 }
 
 type conversationDTO struct {
@@ -389,6 +393,12 @@ func sendMessage(t *testing.T, sender, receiver *websocket.Conn, convID int64, c
 	receiverMsg := messageFromEvent(t, receiverEvent)
 	if senderMsg.ID != receiverMsg.ID || senderMsg.Content != content {
 		t.Fatalf("sender/receiver message mismatch: %+v vs %+v", senderMsg, receiverMsg)
+	}
+	if senderMsg.ClientID == nil || *senderMsg.ClientID != clientID {
+		t.Fatalf("message.clientId = %v, want top-level %q", senderMsg.ClientID, clientID)
+	}
+	if receiverMsg.ClientID == nil || *receiverMsg.ClientID != clientID {
+		t.Fatalf("receiver message.clientId = %v, want %q", receiverMsg.ClientID, clientID)
 	}
 	return senderMsg
 }
@@ -900,6 +910,176 @@ func TestMessagesPaginationReadAndUnread(t *testing.T) {
 	}
 	if got := env.listConversations(bob.Token)[0].UnreadCount; got != 0 {
 		t.Fatalf("unread after reading latest = %d, want 0", got)
+	}
+}
+
+func TestMessageClientIDPersistence(t *testing.T) {
+	env := newTestEnv(t)
+	alice := env.register("alice", "Alice")
+	bob := env.register("bob", "Bob")
+	convID := env.createDM(alice.Token, bob.ID)
+
+	aliceConn := env.dial(alice.Token)
+	bobConn := env.dial(bob.Token)
+	readEventType(t, aliceConn, "presence.snapshot")
+	readEventType(t, bobConn, "presence.snapshot")
+
+	// Identical content with distinct clientIds must remain two separate rows.
+	first := sendMessage(t, aliceConn, bobConn, convID, "same text", "client-a")
+	second := sendMessage(t, aliceConn, bobConn, convID, "same text", "client-b")
+	if first.ID == second.ID {
+		t.Fatalf("identical content reused message id %d", first.ID)
+	}
+
+	history, hasMore, status, raw := env.messages(bob.Token, convID, "")
+	if status != http.StatusOK || hasMore || len(history) != 2 {
+		t.Fatalf("history: status=%d hasMore=%v len=%d body=%s", status, hasMore, len(history), raw)
+	}
+	if history[0].ID != first.ID || history[1].ID != second.ID {
+		t.Fatalf("history ids = %d,%d, want %d,%d", history[0].ID, history[1].ID, first.ID, second.ID)
+	}
+	for i, want := range []string{"client-a", "client-b"} {
+		if history[i].ClientID == nil || *history[i].ClientID != want {
+			t.Fatalf("history[%d].clientId = %v, want %q", i, history[i].ClientID, want)
+		}
+	}
+
+	conv := env.getConversation(alice.Token, convID)
+	if conv.LastMessage == nil || conv.LastMessage.ClientID == nil || *conv.LastMessage.ClientID != "client-b" {
+		t.Fatalf("conversation lastMessage.clientId = %+v, want client-b", conv.LastMessage)
+	}
+	convs := env.listConversations(alice.Token)
+	if len(convs) != 1 || convs[0].LastMessage == nil || convs[0].LastMessage.ClientID == nil || *convs[0].LastMessage.ClientID != "client-b" {
+		t.Fatalf("conversation list lastMessage = %+v, want clientId client-b", convs)
+	}
+}
+
+func TestLegacyMessageClientIDSerializesAsNull(t *testing.T) {
+	env := newTestEnv(t)
+	alice := env.register("alice", "Alice")
+	bob := env.register("bob", "Bob")
+	convID := env.createDM(alice.Token, bob.ID)
+
+	// Simulate a row written before v1.1 (client_id NULL).
+	if _, err := env.store.InsertMessage(context.Background(), convID, alice.ID, "legacy", "", model.Now()); err != nil {
+		t.Fatalf("insert legacy message: %v", err)
+	}
+
+	status, body := env.do(http.MethodGet, fmt.Sprintf("/api/conversations/%d/messages", convID), bob.Token, nil)
+	if status != http.StatusOK {
+		t.Fatalf("history: status = %d (body: %s)", status, body)
+	}
+	if !strings.Contains(string(body), `"clientId":null`) {
+		t.Fatalf("history should serialize null clientId: %s", body)
+	}
+	history := decodeBody[struct {
+		Messages []messageDTO `json:"messages"`
+	}](t, body)
+	if len(history.Messages) != 1 {
+		t.Fatalf("history length = %d, want 1", len(history.Messages))
+	}
+	if history.Messages[0].ClientID != nil {
+		t.Fatalf("legacy message clientId = %v, want null", history.Messages[0].ClientID)
+	}
+
+	status, body = env.do(http.MethodGet, fmt.Sprintf("/api/conversations/%d", convID), bob.Token, nil)
+	if status != http.StatusOK {
+		t.Fatalf("conversation: status = %d (body: %s)", status, body)
+	}
+	if !strings.Contains(string(body), `"clientId":null`) {
+		t.Fatalf("conversation lastMessage should serialize null clientId: %s", body)
+	}
+}
+
+func TestMessageClientIDMigrationFromLegacySchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	dsnPath := filepath.ToSlash(path)
+	if !strings.HasPrefix(dsnPath, "/") {
+		dsnPath = "/" + dsnPath
+	}
+	dsn := (&url.URL{Scheme: "file", Path: dsnPath}).String()
+
+	legacy, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatalf("open legacy db: %v", err)
+	}
+	legacy.SetMaxOpenConns(1)
+	legacySchema := []string{
+		`CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL, nickname TEXT NOT NULL, avatar_color TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE conversations (id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL CHECK (type IN ('dm', 'group')), name TEXT, dm_key TEXT UNIQUE, created_by INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL)`,
+		`CREATE TABLE conversation_members (conversation_id INTEGER NOT NULL REFERENCES conversations(id), user_id INTEGER NOT NULL REFERENCES users(id), joined_at TEXT NOT NULL, last_read_message_id INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (conversation_id, user_id))`,
+		`CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id INTEGER NOT NULL REFERENCES conversations(id), sender_id INTEGER NOT NULL REFERENCES users(id), type TEXT NOT NULL DEFAULT 'text', content TEXT NOT NULL, created_at TEXT NOT NULL)`,
+	}
+	now := model.Now()
+	for _, stmt := range legacySchema {
+		if _, err := legacy.Exec(stmt); err != nil {
+			t.Fatalf("create legacy schema: %v", err)
+		}
+	}
+	seed := []struct {
+		query string
+		args  []any
+	}{
+		{`INSERT INTO users (id, username, password_hash, nickname, avatar_color, created_at) VALUES (1, 'alice', 'x', 'Alice', '#000000', ?)`, []any{now}},
+		{`INSERT INTO conversations (id, type, name, dm_key, created_by, created_at) VALUES (1, 'dm', NULL, '1:2', 1, ?)`, []any{now}},
+		{`INSERT INTO conversation_members (conversation_id, user_id, joined_at, last_read_message_id) VALUES (1, 1, ?, 0)`, []any{now}},
+		{`INSERT INTO messages (id, conversation_id, sender_id, type, content, created_at) VALUES (1, 1, 1, 'text', 'legacy', ?)`, []any{now}},
+	}
+	for _, insert := range seed {
+		if _, err := legacy.Exec(insert.query, insert.args...); err != nil {
+			t.Fatalf("seed legacy db: %v", err)
+		}
+	}
+	if err := legacy.Close(); err != nil {
+		t.Fatalf("close legacy db: %v", err)
+	}
+
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatalf("open migrated store: %v", err)
+	}
+	ctx := context.Background()
+	page, hasMore, err := st.MessagesPage(ctx, 1, 0, 30)
+	if err != nil || hasMore || len(page) != 1 {
+		t.Fatalf("legacy page: err=%v hasMore=%v len=%d", err, hasMore, len(page))
+	}
+	if page[0].Content != "legacy" || page[0].ClientID != nil {
+		t.Fatalf("legacy message = %+v, want content legacy and null clientId", page[0])
+	}
+
+	if _, err := st.InsertMessage(ctx, 1, 1, "new", "migration-client", model.Now()); err != nil {
+		t.Fatalf("insert after migration: %v", err)
+	}
+	page, _, err = st.MessagesPage(ctx, 1, 0, 30)
+	if err != nil || len(page) != 2 {
+		t.Fatalf("post-migration page: err=%v len=%d", err, len(page))
+	}
+	if page[1].ClientID == nil || *page[1].ClientID != "migration-client" {
+		t.Fatalf("post-migration clientId = %v, want migration-client", page[1].ClientID)
+	}
+	conv, err := st.ConversationView(ctx, 1, 1)
+	if err != nil {
+		t.Fatalf("conversation view after migration: %v", err)
+	}
+	if conv.LastMessage == nil || conv.LastMessage.ClientID == nil || *conv.LastMessage.ClientID != "migration-client" {
+		t.Fatalf("lastMessage after migration = %+v", conv.LastMessage)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("close migrated store: %v", err)
+	}
+
+	// Reopening must be a no-op migration and keep the data readable.
+	reopened, err := store.Open(path)
+	if err != nil {
+		t.Fatalf("reopen migrated store: %v", err)
+	}
+	defer reopened.Close()
+	page, _, err = reopened.MessagesPage(context.Background(), 1, 0, 30)
+	if err != nil || len(page) != 2 {
+		t.Fatalf("reopened page: err=%v len=%d", err, len(page))
+	}
+	if page[0].ClientID != nil || page[1].ClientID == nil || *page[1].ClientID != "migration-client" {
+		t.Fatalf("reopened clientIds = %v, %v", page[0].ClientID, page[1].ClientID)
 	}
 }
 

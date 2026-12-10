@@ -164,7 +164,7 @@ func (s *Server) handleSendMessage(c *realtime.Client, user *model.User, event w
 	}
 
 	createdAt := model.Now()
-	messageID, err := s.store.InsertMessage(ctx, event.ConversationID, user.ID, content, createdAt)
+	messageID, err := s.store.InsertMessage(ctx, event.ConversationID, user.ID, content, clientID, createdAt)
 	if err != nil {
 		log.Printf("ws insert message: %v", err)
 		c.Send(wsErrorPayload("INTERNAL", "internal server error", clientID))
@@ -180,6 +180,7 @@ func (s *Server) handleSendMessage(c *realtime.Client, user *model.User, event w
 		Type:              "text",
 		Content:           content,
 		CreatedAt:         createdAt,
+		ClientID:          &clientID,
 	}
 	payload := encodeJSON(messageNew{Type: "message.new", ClientID: clientID, Message: msg})
 	// Persisted before broadcast; includes the sender's other connections.
