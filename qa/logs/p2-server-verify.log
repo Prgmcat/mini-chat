@@ -1,0 +1,33 @@
+
+## register
+  ✓ register 尾随 JSON 文档 → 400 INVALID_REQUEST
+  ✓ 被拒绝的 register 未创建用户
+  ✓ register 尾随垃圾字符 → 400 INVALID_REQUEST
+  ✓ 同一用户名合法请求仍可注册 → 201
+
+## login
+  ✓ login 尾随 JSON 文档 → 400 INVALID_REQUEST
+  ✓ login 尾随空白 → 200
+  ✓ 空白 body → 400 INVALID_REQUEST
+
+## dm
+  ✓ dm 尾随 JSON 文档 → 400 INVALID_REQUEST
+  ✓ 被拒绝的 dm 未创建会话
+  ✓ 合法 dm 仍正常 → 200/201
+
+## group
+  ✓ group 尾随 JSON 文档 → 400 INVALID_REQUEST
+  ✓ 被拒绝的 group 未创建群
+  ✓ 合法 group 仍正常 → 201
+
+## read（decodeJSON 公共 helper 的另一条路径）
+  ✓ read 尾随 JSON 文档 → 400 INVALID_REQUEST
+  ✓ 合法 read → 204
+
+## 其他尾随形式
+  ✓ 尾随第二个空对象 → 400 INVALID_REQUEST
+  ✓ 尾随 null → 400 INVALID_REQUEST
+  ✓ 尾随数组 → 400 INVALID_REQUEST
+
+--------------------------------------------------------
+通过 18 项，失败 0 项。

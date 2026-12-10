@@ -1,7 +1,8 @@
 # mini-chat MVP 独立 QA 测试报告
 
 - 日期：2026-12-10
-- 测试分支 / commit：`Prgmcat/qa` @ `3ce6f06`（已 `git merge --ff-only main`，包含 `4d4f2ee`、`4e67d38`、`3ce6f06`）
+- 测试分支 / commit：`Prgmcat/qa`；初始测试基于 `3ce6f06`，P2 修复复核更新到 `cb00a56`（见 §8）
+- 初始基线包含：`4d4f2ee`、`4e67d38`、`3ce6f06`；复核包含：`ab0185e`、`2194db1`、`cb00a56`
 - 工作区：`C:\Users\Prgmcat\orca\workspaces\mini-chat\qa`（独立 worktree）
 - 被测范围：`server/` Go 后端、`app/` Flutter 客户端、`docs/protocol.md` 契约一致性
 - 约束：不影响用户正在使用的 `8787` 后端与其客户端；QA 后端使用 `18791` + 临时 SQLite；只提交 `qa/` 下的文件
@@ -109,14 +110,14 @@
 | WS 事件与 4001 | 一致 |
 | 错误 envelope `{error:{code,message}}` | 一致 |
 | 错误 method | 观察项：`GET /api/auth/login` 返回 404（协议未规定 405） |
-| 请求 JSON 严格性 | 观察项：首个 JSON 之后的多余内容被忽略 |
+| 请求 JSON 严格性 | 初始观察项：首个 JSON 之后的多余内容被忽略；已由 `ab0185e` 修复，复核见 §8 |
 | WS 帧类型 | 观察项：二进制帧内 JSON 也被当作事件处理 |
 
 ## 3. 缺陷列表
 
 本次未发现 P0（崩溃/数据错误）或 P1（核心功能异常）。以下为 P2。
 
-### P2-1 注册等接口接受 JSON 后附加的任意内容
+### P2-1 注册等接口接受 JSON 后附加的任意内容（已修复 `ab0185e`，复核见 §8）
 
 - 归属：`server/`
 - 严重级别：P2（输入校验宽松，无已知数据破坏）
@@ -130,7 +131,7 @@
 - 影响：协议要求请求体为 JSON；宽松解析不直接造成越权，但会隐藏客户端/代理拼接错误。
 - 建议：`Decode` 后再 `Decode(&struct{}{})`，要求返回 `io.EOF`。
 
-### P2-2 重连补拉时，相同文本的多条本地 pending 消息可能被一次性丢弃
+### P2-2 重连补拉时，相同文本的多条本地 pending 消息可能被一次性丢弃（已修复 `2194db1`，残余风险见 §8）
 
 - 归属：`app/`（Flutter agent）
 - 严重级别：P2（断线边缘场景；消息未落库时用户可能看不到失败气泡）
@@ -188,3 +189,79 @@
 - `qa/logs/offline-pull.log`
 - `qa/logs/restore-bob.log`
 - 测试脚本：`qa/scripts/adversarial.mjs`、`rate-limit.mjs`、`ui-setup.mjs`、`ui-peer.mjs`、`send-once.mjs`、`make-bob-token.mjs`
+
+## 8. P2 修复复核（2026-12-10，基于 `cb00a56`）
+
+- 复核对象：P2-1 `ab0185e`（server：拒绝 JSON 尾随内容）、P2-2 `2194db1`（app：重连 pending 消息一对一消解），集成提交 `cb00a56`。
+- 工作树：从 `97f4867` 执行 `git merge --ff-only main`，成功快进到 `cb00a56`。
+- 环境：Go 1.27.0 / Flutter 3.16.8 / Dart 3.2.5；QA 后端 `18791` + 临时 DB（`JWT_SECRET=qa-secret`），未触碰 `8787`。
+
+### 8.1 P2-1：尾随 JSON 内容
+
+| 验证项 | 结果 | 证据 |
+| --- | --- | --- |
+| `TestJSONBodyRejectsTrailingContent`（新增 6 个子测试） | pass 6/6 | `qa/logs/p2-go-trailing-test.log` |
+| register 尾随 JSON 文档 / 尾随垃圾 | 400 `INVALID_REQUEST`，且未创建用户 | `qa/logs/p2-server-verify.log` |
+| login 尾随 JSON 文档 | 400 `INVALID_REQUEST` | 同上 |
+| login 尾随空白 / 换行 / tab | 200，正常返回 token | 同上 |
+| 空白 body | 400 `INVALID_REQUEST` | 同上 |
+| dm 尾随 JSON | 400，会话数不变；合法 dm 仍正常 | 同上 |
+| group 尾随 JSON | 400，群数量不变；合法 group 仍正常 | 同上 |
+| read 尾随 JSON（同一 `decodeJSON` helper） | 400；合法 read 返回 204 | 同上 |
+| 尾随 `{}` / `null` / `[1]` | 均 400 `INVALID_REQUEST` | 同上 |
+| 独立脚本合计 | 18/18 pass | `qa/logs/p2-server-verify.log` |
+| `go test -count=1 ./...` | pass | `qa/logs/p2-go-test.log` |
+| `scripts/smoke.mjs` | 39/39 pass | `qa/logs/p2-smoke.log` |
+
+结论：**P2-1 已确认修复**。新增测试覆盖 register / login / dm / group 四条路径与尾随空白；独立脚本额外覆盖 read 和其他尾随形式，并确认被拒绝的请求没有副作用、合法请求无回归。未发现新问题。
+
+### 8.2 P2-2：重连 pending 消息消解
+
+| 验证项 | 结果 | 证据 |
+| --- | --- | --- |
+| `app/test/message_merge_test.dart` | pass 14/14（含新增 7 项 `reconcileLocalMessages`） | `qa/logs/p2-message-merge-test.log` |
+| 全量 `flutter test` | pass 66/66 | `qa/logs/p2-flutter-test.log` |
+| `flutter analyze` | 0 issue | `qa/logs/p2-flutter-analyze.log` |
+| 独立纯 Dart 复核（不依赖 app 测试） | pass 14/14，1 项残余风险 | `qa/logs/p2-reconcile-check.log` |
+| 代码集成 | `chat_controller.dart:311` 调用 `reconcileLocalMessages`；`_load` 与 `_syncAfterReconnect` 均走该逻辑；旧逻辑已移除 | 静态审查 |
+
+独立复核覆盖：
+
+- 两条相同文本、一条已确认一条未确认 → 只移除一条，保留 failed 项可重试。
+- clientId 精确匹配优先；服务端 clientId 不匹配时不回退到模糊匹配。
+- 无 clientId 时一对一、按时间最接近消费；3 条本地 + 2 条服务端 → 只保留 1 条。
+- 不同内容 / 不同发送者 / 超过 300 秒不匹配。
+- 正常单条匹配、断线补拉形态（历史消费旧消息、新的未落库项保留）、`mergeMessages` 既有 clientId 去重均无回归。
+- 同 clientId 多条本地消息的防御行为：一条服务端消息最多消费一条。
+
+结论：**P2-2 的目标修复已确认**（clientId 优先、每条服务端消息最多消费一条本地消息、不再把相同文本的多条 pending 全部删除），未发现回归。
+
+### 8.3 残余风险（已复现，P2）
+
+- 现象：服务端 REST 历史不携带 `clientId`。若同一发送者、同一内容的消息在 5 分钟内已成功发送过（历史中存在一条无 `clientId` 的服务端消息），用户随后在断线期间又发送一条同文本消息且实际未落库，重连后这条新 pending/failed 仍会被旧历史消息“一对一”模糊匹配消费，从 UI 消失，用户无法重试。
+- 独立脚本已复现：`qa/logs/p2-reconcile-check.log` 最后一节 `! RISK 已复现：旧历史消息 S0 消费了新 pending L1（kept 为空）`。
+- 放大因素：`_syncAfterReconnect` 先用 REST 历史，`mergeMessages` 会用无 `clientId` 的历史对象覆盖状态中同一 id 的 WS 消息，导致本次会话内已确认消息的 `clientId` 也可能丢失，从而扩大模糊匹配窗口。
+- 影响：不会造成服务端数据丢失，也不会再出现“一次删光多条”；但单条未落库消息可能不可见/不可重试，属于 P2 残余风险，不阻塞发布。
+- 建议（本任务不修改业务代码）：
+  1. 模糊匹配仅作用于“重连前最大 id 之后”的服务端消息（`previousHighest` 已计算但未传入）；或
+  2. `mergeMessages` 在收到无 `clientId` 的历史对象时保留已有对象的 `clientId`，不要覆盖；或
+  3. 长期方案：服务端持久化/历史返回 `clientId`（需协议变更）。
+  4. 增加一个回归测试：旧历史同文本消息 + 新 pending 同文本，断言新 pending 保留。
+
+### 8.4 复核结论
+
+- 两项修复均确认生效：P2-1 完整修复；P2-2 目标缺陷修复，残余风险已复现并记录。
+- 未发现新的 P0/P1；`go test`、39 项 smoke、`flutter test` 66 项、`analyze` 均通过，无回归。
+- 发布建议不变：可发布；P2-2 残余风险建议作为后续小修复跟踪。
+
+### 8.5 复核证据文件
+
+- `qa/logs/p2-go-trailing-test.log`
+- `qa/logs/p2-go-test.log`
+- `qa/logs/p2-smoke.log`
+- `qa/logs/p2-server-verify.log`
+- `qa/logs/p2-message-merge-test.log`
+- `qa/logs/p2-flutter-test.log`
+- `qa/logs/p2-flutter-analyze.log`
+- `qa/logs/p2-reconcile-check.log`
+- 复核脚本：`qa/scripts/p2-server-verify.mjs`、`qa/scripts/p2-reconcile-check.dart`

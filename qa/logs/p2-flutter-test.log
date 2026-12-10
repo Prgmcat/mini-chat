@@ -1,0 +1,69 @@
+Flutter assets will be downloaded from https://storage.flutter-io.cn. Make sure you trust this source!
+00:00 +0: loading C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart
+00:00 +0: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:00 +1: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:00 +2: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:00 +3: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:00 +4: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:00 +5: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:00 +6: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:00 +7: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:01 +8: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:01 +9: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:01 +10: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:01 +11: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:01 +12: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:01 +13: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:01 +14: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:01 +15: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:01 +16: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:01 +17: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:01 +18: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:01 +19: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:01 +20: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:01 +21: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:01 +22: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:01 +23: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:01 +24: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:01 +25: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:01 +26: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:01 +27: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:01 +28: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/app_smoke_test.dart: 无有效 token 时启动进入登录页
+00:03 +29: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 登录表单校验 空表单提交展示用户名与密码错误
+00:03 +30: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/chat_lifecycle_test.dart: ChatPage 生命周期 dispose 阶段不修改 active provider，延迟到帧末清理
+00:03 +31: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 登录表单校验 用户名格式与密码长度校验
+00:03 +32: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 登录表单校验 用户名格式与密码长度校验
+00:03 +33: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 登录表单校验 用户名格式与密码长度校验
+00:03 +34: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 登录表单校验 用户名格式与密码长度校验
+00:03 +35: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 登录表单校验 用户名格式与密码长度校验
+00:03 +36: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 登录表单校验 用户名格式与密码长度校验
+00:03 +37: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 登录表单校验 用户名格式与密码长度校验
+00:03 +38: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 登录表单校验 用户名格式与密码长度校验
+00:03 +39: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 登录表单校验 用户名格式与密码长度校验
+00:03 +40: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 登录表单校验 用户名格式与密码长度校验
+00:03 +41: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 登录表单校验 用户名格式与密码长度校验
+00:03 +42: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 登录表单校验 用户名格式与密码长度校验
+00:03 +43: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/chat_lifecycle_test.dart: ChatPage 生命周期 A→B→A 返回后 active 恢复为 A
+00:03 +44: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 登录表单校验 合法输入通过前端校验
+00:03 +45: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 登录表单校验 合法输入通过前端校验
+00:03 +46: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 注册表单校验 空表单提交展示三个字段错误
+00:03 +47: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 注册表单校验 空表单提交展示三个字段错误
+00:03 +48: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 注册表单校验 空表单提交展示三个字段错误
+00:03 +49: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 注册表单校验 空表单提交展示三个字段错误
+00:03 +50: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 注册表单校验 空表单提交展示三个字段错误
+00:03 +51: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 注册表单校验 空表单提交展示三个字段错误
+00:03 +52: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 注册表单校验 空表单提交展示三个字段错误
+00:03 +53: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/time_format_test.dart: formatMessageTime 昨天带“昨天”前缀
+00:03 +54: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 注册表单校验 昵称为空白时提示
+00:03 +55: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 注册表单校验 昵称为空白时提示
+00:03 +56: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/auth_form_test.dart: 注册表单校验 昵称为空白时提示
+00:04 +57: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/validators_test.dart: validateUsername 合法用户名
+00:04 +58: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/validators_test.dart: validateUsername 非法用户名
+00:04 +59: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/validators_test.dart: validatePassword 长度边界
+00:04 +60: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/validators_test.dart: validatePassword 允许任意字符与空格
+00:04 +61: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/validators_test.dart: validateNickname trim 后长度校验
+00:04 +62: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/validators_test.dart: validateGroupName 1-30 字符
+00:04 +63: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/validators_test.dart: validateMessage 1-2000 字符
+00:04 +64: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/validators_test.dart: Unicode 长度与服务端一致（按码点计数） 昵称、群名与消息按码点而非 UTF-16 单元计数
+00:04 +65: C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/validators_test.dart: Unicode 长度与服务端一致（按码点计数） 密码按码点计数
+00:04 +66: All tests passed!
