@@ -1,7 +1,7 @@
 # mini-chat MVP 独立 QA 测试报告
 
 - 日期：2026-12-10
-- 测试分支 / commit：`Prgmcat/qa`；初始测试基于 `3ce6f06`，P2 修复复核更新到 `cb00a56`（见 §8），协议 v1.1 残余 P2 根除复核更新到 `41e88d2`（见 §9），协议 v1.2 幂等与 sender 限定复核更新到 `eba2575`（见 §10）
+- 测试分支 / commit：`Prgmcat/qa`；初始测试基于 `3ce6f06`，P2 修复复核更新到 `cb00a56`（见 §8），协议 v1.1 残余 P2 根除复核更新到 `41e88d2`（见 §9），协议 v1.2 幂等与 sender 限定复核更新到 `eba2575`（见 §10），遗留 P2 索引兜底复核更新到 `aa1dc74`（见 §11）
 - 初始基线包含：`4d4f2ee`、`4e67d38`、`3ce6f06`；复核包含：`ab0185e`、`2194db1`、`cb00a56`
 - 工作区：`C:\Users\Prgmcat\orca\workspaces\mini-chat\qa`（独立 worktree）
 - 被测范围：`server/` Go 后端、`app/` Flutter 客户端、`docs/protocol.md` 契约一致性
@@ -387,7 +387,7 @@
    - `ensureClientIDIndex` 在唯一索引创建失败后只记录 WARN 并跳过，没有建立可容忍重复的非唯一索引。
    - 查询计划对比：干净库为 `SEARCH m USING INDEX idx_messages_sender_client`；旧库重复时为 `SCAN m`。`CreateMessageIdempotent` 每次发送都执行该查找，消息量大时会线性变慢。
    - 建议：唯一索引失败时补建非唯一索引（如 `idx_messages_sender_client_lookup`，同样 `WHERE client_id IS NOT NULL`），既保留数据又保持查找性能；或在运维层清理重复后重启建唯一索引。
-   - 证据：`qa/logs/v12-legacy-query-plan.log`。
+   - 证据：`qa/logs/v12-legacy-query-plan.log`。→ 已由 `aa6d6a2` 修复，复核见 §11。
 2. **旧库重复数据导致每次启动都告警，且索引不会自动恢复**：这是任务已预期的行为（不删数据优先）；需运维清理重复 `(sender_id, client_id)` 后重启才能建立唯一索引。告警不会影响启动与正确性。
 3. **旧库重复跨会话时可预期边界**：应用层幂等按 `id ASC` 返回最早记录；若历史上同一 `(sender_id, client_id)` 分布在多个会话，重试可能命中最早会话，进而在目标会话返回 `INVALID_REQUEST`。属旧数据异常场景，建议清理。
 4. **多进程并发**：单进程通过 `MaxOpenConns(1)` 串行化；旧库无唯一索引时，两个服务进程并发发送同一新 key 理论上可能都插入成功。单实例部署无此问题；记录为多实例部署注意项。
@@ -410,3 +410,67 @@
 - `qa/logs/v12-flutter-test.log`、`qa/logs/v12-app-focused-tests.log`、`qa/logs/v12-flutter-analyze.log`
 - `qa/logs/v12-reconcile-check.log`
 - 复核脚本：`qa/scripts/v12-server-verify.mjs`、`qa/scripts/v12-reconcile-check.dart`
+
+## 11. 遗留 P2 索引兜底复核（2026-12-10，基于 `aa1dc74`）
+
+- 复核对象：`aa6d6a2`（唯一索引失败时创建非唯一兜底索引），集成提交 `aa1dc74`。
+- 工作树：执行 `git merge --ff-only main`，成功快进到 `aa1dc74`。
+- 环境：Go 1.27.0；临时 DB + `18791`/`18792`/`18793`；未启动 GUI，未触碰 `8787`。
+
+### 11.1 含重复 `(sender_id, client_id)` 的旧库
+
+构造：seed 后删除 `idx_messages_sender_client`，插入 DM、两条 `(sender_id=1, client_id=dup-key)` 消息、一条 `client_id=NULL` 的旧消息；共 3 行、无任何 `(sender_id, client_id)` 索引。
+
+| 验证项 | 结果 | 证据 |
+| --- | --- | --- |
+| 启动成功、`/health` 200 | pass | `qa/logs/fallback-server-dup-1.log` |
+| 告警清晰：唯一索引名、失败原因、兜底索引名、应用层幂等仍生效 | pass | 同上 |
+| 启动后消息行数不变（3 行） | pass | `qa/logs/fallback-index-query-plan.log` |
+| 唯一索引不存在（`idx_messages_sender_client` 缺失） | pass | 同上 |
+| 兜底非唯一索引存在（`idx_messages_sender_client_lookup`, unique=0） | pass | 同上 |
+| `EXPLAIN QUERY PLAN` 使用兜底索引，不出现 `SCAN m` / `SCAN messages` | pass：`SEARCH m USING INDEX idx_messages_sender_client_lookup (sender_id=? AND client_id=?)` | 同上 |
+| 二次启动幂等：再次 WARN、启动成功、行数仍 3、索引集不变 | pass | `qa/logs/fallback-server-dup-2.log`、`qa/logs/fallback-index-query-plan.log` |
+
+### 11.2 无重复旧库
+
+构造：seed 后删除唯一索引，插入 DM、一条 `clean-key` 消息、一条 `client_id=NULL` 消息；共 2 行、无重复、无 `(sender_id, client_id)` 索引。
+
+| 验证项 | 结果 | 证据 |
+| --- | --- | --- |
+| 启动成功，无兜底索引告警 | pass（日志仅 listening） | `qa/logs/fallback-server-clean-1.log` |
+| 唯一索引创建成功（unique=1） | pass | `qa/logs/fallback-index-query-plan.log` |
+| 未创建多余的兜底索引 | pass（`idx_messages_sender_client_lookup` 不存在） | 同上 |
+| 查询使用唯一索引，不出现全表扫描 | pass：`SEARCH m USING INDEX idx_messages_sender_client` | 同上 |
+| 二次启动幂等：唯一索引保持、行数 2、无兜底索引、无 WARN | pass | `qa/logs/fallback-server-clean-2.log`、`qa/logs/fallback-index-query-plan.log` |
+
+### 11.3 基线回归
+
+| 验证项 | 结果 | 证据 |
+| --- | --- | --- |
+| 聚焦 store 测试（唯一索引 + 旧库重复兜底 + 查询计划断言） | pass 2/2 | `qa/logs/fallback-go-focused-tests.log` |
+| `go test -count=1 ./...`（含 v1.2 幂等/去重/迁移用例） | pass | `qa/logs/fallback-go-test.log` |
+| `scripts/smoke.mjs`（fresh DB） | pass 39/39 | `qa/logs/fallback-smoke.log` |
+
+### 11.4 新观察与遗留风险
+
+1. **清理重复数据后兜底索引不会自动删除（低风险冗余）**：先让旧库因重复创建兜底索引，再删除重复行并重启；唯一索引成功创建，但原兜底索引仍保留（`indexes` 同时包含 unique 与 lookup，查询计划使用唯一索引，日志无 WARN）。不影响正确性，仅多一个冗余索引的写入/存储开销。建议唯一索引成功时 `DROP INDEX IF EXISTS idx_messages_sender_client_lookup`，或文档说明可手工清理。证据：`qa/logs/fallback-stale-after-cleanup.log`。
+2. **索引创建失败被降级为告警**：`ensureClientIDIndex` 对唯一索引与兜底索引的失败都只记录 WARN 并继续启动；若两者同时失败（如磁盘/锁异常），查找会退化为全表扫描，但应用层幂等仍正确。建议监控该 WARN；必要时在部署检查中要求至少存在一个索引。本次未构造“两者同时失败”的场景。
+3. **兜底索引非唯一**：数据库层不阻止重复 `(sender_id, client_id)`，正确性仍依赖应用层先查后插；这是旧数据兼容的有意取舍，v1.2 的幂等测试已覆盖。
+4. **重复数据跨会话边界**：沿用 §10.3 第 3 条，应用层幂等按最早 id 返回，建议运维清理旧重复数据。
+
+### 11.5 复核结论
+
+- **兜底索引修复已确认**：重复旧库启动不阻塞、数据不删、唯一索引跳过、兜底非唯一索引建立、查询计划使用兜底索引且无全表扫描；二次启动幂等。
+- **无重复旧库行为正确**：唯一索引建立，未创建多余兜底索引，查询计划使用唯一索引。
+- 未发现 P0/P1 或功能回归；`go test` 与 smoke 39/39 通过。遗留风险仅为清理重复后可能残留冗余兜底索引（低风险），以及索引创建失败仅告警的可观测性建议。
+
+### 11.6 复核证据文件
+
+- `qa/logs/fallback-db-dup-setup.log`、`qa/logs/fallback-db-clean-setup.log`
+- `qa/logs/fallback-server-dup-1.log`、`qa/logs/fallback-server-dup-2.log`
+- `qa/logs/fallback-server-clean-1.log`、`qa/logs/fallback-server-clean-2.log`
+- `qa/logs/fallback-index-query-plan.log`
+- `qa/logs/fallback-db-cleanup.log`、`qa/logs/fallback-server-dup-restage.log`、`qa/logs/fallback-server-dup-after-cleanup.log`、`qa/logs/fallback-stale-after-cleanup.log`
+- `qa/logs/fallback-go-focused-tests.log`、`qa/logs/fallback-go-test.log`
+- `qa/logs/fallback-smoke-seed.log`、`qa/logs/fallback-smoke-server.log`、`qa/logs/fallback-smoke.log`
+- 复核脚本：`qa/scripts/fallback-db-setup.py`

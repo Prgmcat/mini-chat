@@ -1,0 +1,8 @@
+=== RUN   TestOpenAddsClientIDColumnAndUniqueIndex
+--- PASS: TestOpenAddsClientIDColumnAndUniqueIndex (0.05s)
+=== RUN   TestOpenSkipsUniqueIndexWhenLegacyDuplicatesExist
+2026/12/10 17:01:37 WARN: unique index idx_messages_sender_client was not created (constraint failed: UNIQUE constraint failed: messages.sender_id, messages.client_id (2067)); created non-unique fallback index idx_messages_sender_client_lookup so (sender_id, client_id) lookups stay indexed; application-level idempotency remains active
+2026/12/10 17:01:37 WARN: unique index idx_messages_sender_client was not created (constraint failed: UNIQUE constraint failed: messages.sender_id, messages.client_id (2067)); created non-unique fallback index idx_messages_sender_client_lookup so (sender_id, client_id) lookups stay indexed; application-level idempotency remains active
+--- PASS: TestOpenSkipsUniqueIndexWhenLegacyDuplicatesExist (0.07s)
+PASS
+ok  	mini-chat/server/internal/store	1.186s

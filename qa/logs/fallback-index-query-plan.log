@@ -1,0 +1,4 @@
+dup rows= 3 indexes= [('idx_messages_sender_client_lookup', 0), ('idx_messages_conversation_id', 0)] plan= [(6, 0, 0, 'SEARCH u USING INTEGER PRIMARY KEY (rowid=?)'), (10, 0, 0, 'SEARCH m USING INDEX idx_messages_sender_client_lookup (sender_id=? AND client_id=?)')]
+clean rows= 2 indexes= [('idx_messages_sender_client', 1), ('idx_messages_conversation_id', 0)] plan= [(6, 0, 0, 'SEARCH m USING INDEX idx_messages_sender_client (sender_id=? AND client_id=?)'), (15, 0, 0, 'SEARCH u USING INTEGER PRIMARY KEY (rowid=?)')]
+dup rows= 3 indexes= [('idx_messages_sender_client_lookup', 0), ('idx_messages_conversation_id', 0)]
+clean rows= 2 indexes= [('idx_messages_sender_client', 1), ('idx_messages_conversation_id', 0)]
