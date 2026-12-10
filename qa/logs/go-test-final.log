@@ -1,0 +1,8 @@
+?   	mini-chat/server/cmd/seed	[no test files]
+?   	mini-chat/server/cmd/server	[no test files]
+?   	mini-chat/server/internal/auth	[no test files]
+?   	mini-chat/server/internal/config	[no test files]
+ok  	mini-chat/server/internal/httpapi	3.485s
+?   	mini-chat/server/internal/model	[no test files]
+?   	mini-chat/server/internal/realtime	[no test files]
+?   	mini-chat/server/internal/store	[no test files]

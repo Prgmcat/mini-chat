@@ -1,0 +1,66 @@
+
+健康检查
+  ✓ GET /health → 200 {ok:true}
+
+认证
+  ✓ 演示账号 alice 登录成功
+  ✓ 错误密码 → 401 INVALID_CREDENTIALS
+  ✓ 无 token → 401 UNAUTHORIZED
+  ✓ GET /api/me 返回当前用户
+
+用户列表
+  ✓ GET /api/users → 200
+  ✓ 列表排除自己且包含 bob / carol
+  ✓ 用户按 id 升序
+
+私聊创建与幂等
+  ✓ 创建 / 复用 DM → 201
+  ✓ DM name 为 null 且成员数为 2
+  ✓ 重复创建 DM 复用同一会话 → 200
+  ✓ 与自己建 DM → 400
+
+WebSocket 连接与在线快照
+  ✓ presence.snapshot 由服务端立即下发且包含当前用户
+  ✓ bob 的快照包含 alice 与 bob
+  ✓ presence.changed 广播 bob 上线
+  ✓ 第三个用户上线时其他连接收到 presence.changed
+
+实时收发消息
+  ✓ 发送方确认与接收方消息 id 一致
+  ✓ message.new 字段与协议一致
+  ✓ createdAt 为 ISO 8601 UTC 毫秒格式
+
+未读与已读
+  ✓ 接收方未读数为 1
+  ✓ 自己发送的消息不计未读
+  ✓ POST .../read → 204
+  ✓ 已读上报后未读清零
+
+历史分页
+  ✓ 最新一页返回 30 条且 hasMore=true
+  ✓ 消息按 id 升序返回
+  ✓ 最新一页最后一条为刚发送的消息
+  ✓ beforeId 返回更早的历史消息
+  ✓ beforeId 严格小于边界且仍按 id 升序
+  ✓ 非法 limit → 400 INVALID_REQUEST
+  ✓ 非成员读取历史 → 404 NOT_FOUND
+
+群聊
+  ✓ 创建群聊 → 201
+  ✓ 创建者自动入群且成员正确
+  ✓ 群消息实时广播给所有成员
+  ✓ 被拉入群的成员看到未读群消息
+  ✓ 不属于该会话的 messageId 标记已读 → 400
+
+在线状态变化
+  ✓ 断开最后一个连接后广播离线
+  ✓ 重新连接后广播上线
+
+WS 鉴权关闭码
+  ✓ 无效 token 的 WS 以 close code 4001 关闭
+
+群聊消息读取
+  ✓ 群成员可读取群历史消息
+
+------------------------------------------------
+冒烟测试通过：39 项检查全部成功。

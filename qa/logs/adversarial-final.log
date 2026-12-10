@@ -1,0 +1,205 @@
+
+## JWT 与 HTTP 鉴权
+  ✓ 有效 token 可访问 /api/me
+  ✓ GET /api/me 无 token → 401 UNAUTHORIZED
+  ✓ GET /api/users 无 token → 401 UNAUTHORIZED
+  ✓ GET /api/conversations 无 token → 401 UNAUTHORIZED
+  ✓ POST /api/conversations/dm 无 token → 401 UNAUTHORIZED
+  ✓ POST /api/conversations/group 无 token → 401 UNAUTHORIZED
+  ✓ GET /api/conversations/1 无 token → 401 UNAUTHORIZED
+  ✓ GET /api/conversations/1/messages 无 token → 401 UNAUTHORIZED
+  ✓ POST /api/conversations/1/read 无 token → 401 UNAUTHORIZED
+  ✓ Authorization 空 Bearer → 401
+  ✓ Authorization 仅空格 Bearer → 401
+  ✓ Authorization 错误前缀 → 401
+  ✓ Authorization 无空格 Bearer → 401
+  ✓ JWT 垃圾串 → 401 UNAUTHORIZED
+  ✓ JWT 错误密钥签名 → 401 UNAUTHORIZED
+  ✓ JWT alg=none → 401 UNAUTHORIZED
+  ✓ JWT HS512 → 401 UNAUTHORIZED
+  ✓ JWT 已过期 → 401 UNAUTHORIZED
+  ✓ JWT 缺少 exp → 401 UNAUTHORIZED
+  ✓ JWT sub=0 → 401 UNAUTHORIZED
+  ✓ JWT sub=abc → 401 UNAUTHORIZED
+  ✓ JWT 不存在的用户 id → 401 UNAUTHORIZED
+  ✓ WS 垃圾串 → close 4001
+  ✓ WS 错误密钥签名 → close 4001
+  ✓ WS alg=none → close 4001
+  ✓ WS HS512 → close 4001
+  ✓ WS 已过期 → close 4001
+  ✓ WS 缺少 exp → close 4001
+  ✓ WS sub=0 → close 4001
+  ✓ WS sub=abc → close 4001
+  ✓ WS 不存在的用户 id → close 4001
+  ✓ WS 无 token → close 4001
+  ✓ WS 4001 reason=unauthorized
+  ✓ presence.snapshot 包含自己
+  ✓ presence.snapshot userIds 升序
+
+## 注册参数校验
+  ✓ 用户名/昵称首尾空格被 trim 后注册成功
+  ✓ 存储值为 trim 后的值
+  ✓ 注册响应 online=false
+  ✓ 注册响应不含 password_hash
+  ✓ 重复用户名（完全一致）→ 409 USERNAME_TAKEN
+  ✓ 重复用户名（大小写不同）→ 409 USERNAME_TAKEN
+  ✓ 用户名 2 位 → 400 INVALID_REQUEST
+  ✓ 用户名 21 位 → 400 INVALID_REQUEST
+  ✓ 用户名含连字符 → 400 INVALID_REQUEST
+  ✓ 用户名含空格 → 400 INVALID_REQUEST
+  ✓ 密码 5 位 → 400 INVALID_REQUEST
+  ✓ 密码 65 位 → 400 INVALID_REQUEST
+  ✓ 昵称空白 → 400 INVALID_REQUEST
+  ✓ 昵称 21 字符 → 400 INVALID_REQUEST
+  ✓ 畸形 JSON → 400 INVALID_REQUEST
+  ✓ 空 body → 400 INVALID_REQUEST
+  ✓ >64KB body → 400 INVALID_REQUEST
+  · 注册请求 JSON 后附加内容: status=201 code=undefined
+
+## 注册/登录边界值（合法）
+  ✓ 用户名 3 位 / 昵称 1 字符 → 201
+  ✓ 用户名 20 位 / 昵称 20 字符 → 201
+  ✓ 密码 6 位 → 201
+  ✓ 密码 64 位 → 201
+  ✓ 64 个 Unicode emoji 密码（>64 字节）→ 201
+  ✓ 同一 Unicode 密码可登录
+  ✓ 登录 大小写不敏感登录 → 200
+  ✓ 登录 用户名首尾空格 → 200
+  ✓ 登录 错误密码 → 401 INVALID_CREDENTIALS
+  ✓ 登录 不存在用户 → 401 INVALID_CREDENTIALS
+  ✓ 登录 空用户名 → 400 INVALID_REQUEST
+  ✓ 登录 空密码 → 400 INVALID_REQUEST
+  ✓ 三个 QA 工作账号可登录
+
+## 会话 / 消息 IDOR 与私聊边界
+  ✓ A→B 创建/复用 DM → 200/201
+  ✓ DM name=null 且成员数 2
+  ✓ DM 成员包含双方
+  ✓ 空 DM lastMessage=null、unreadCount=0
+  ✓ 非成员读取会话 → 404 NOT_FOUND
+  ✓ 非成员读取历史 → 404 NOT_FOUND
+  ✓ 非成员标记已读 → 404 NOT_FOUND
+  ✓ 非成员 WS 发消息 → error NOT_FOUND 且回传 clientId
+  ✓ 未授权消息未落库
+  ✓ DM userId 不存在 → 400 INVALID_REQUEST
+  ✓ DM userId 等于自己 → 400 INVALID_REQUEST
+  ✓ DM userId=0 → 400 INVALID_REQUEST
+  ✓ DM userId 负数 → 400 INVALID_REQUEST
+  ✓ DM userId 浮点 → 400 INVALID_REQUEST
+  ✓ DM userId 字符串 → 400 INVALID_REQUEST
+  ✓ 并发创建 DM 全部返回 200/201
+  ✓ 并发创建 DM 复用同一会话
+  ✓ 并发创建 DM 仅一次 201
+
+## 群聊创建边界
+  ✓ 合法建群 → 201
+  ✓ 群名首尾空格被 trim
+  ✓ 创建者自动入群且排序第一
+  ✓ 建群 重复成员 id → 400 INVALID_REQUEST
+  ✓ 建群 不存在成员 id → 400 INVALID_REQUEST
+  ✓ 建群 成员为空数组 → 400 INVALID_REQUEST
+  ✓ 建群 只有创建者自己 → 400 INVALID_REQUEST
+  ✓ 建群 成员 id 为 0 → 400 INVALID_REQUEST
+  ✓ 建群 成员 id 负数 → 400 INVALID_REQUEST
+  ✓ 建群 群名空白 → 400 INVALID_REQUEST
+  ✓ 建群 群名 31 字符 → 400 INVALID_REQUEST
+  ✓ 建群 重复创建者+重复成员 → 400 INVALID_REQUEST
+  ✓ memberIds 含自己时忽略本人 → 201 且成员 2 人
+  ✓ 群名 30 字符 → 201
+  ✓ 群名 1 字符 → 201
+
+## 会话读取与排序
+  ✓ 非成员读取单个会话 → 404
+  ✓ 不存在的会话 → 404 NOT_FOUND
+  ✓ 非数字会话 id → 404
+  ✓ 会话 id=0 → 404
+  ✓ 列表不包含不存在会话
+  ✓ 列表仅包含自己是成员的会话
+  ✓ 会话列表按 updatedAt 降序
+
+## 消息发送、历史分页与未读
+  ✓ limit=2 / 共 3 条 → 2 条且 hasMore=true
+  ✓ 最新一页按 id 升序且最后一条最新
+  ✓ limit=3 / 共 3 条 → 3 条且 hasMore=false
+  ✓ limit=100 → 200
+  ✓ beforeId 分页 → 200
+  ✓ beforeId=最早消息 id → 空且 hasMore=false
+  ✓ beforeId 大于最大 id → 返回最新一页
+  ✓ limit=1 → 1 条且 hasMore=true
+  ✓ limit=0 → 400 INVALID_REQUEST
+  ✓ limit=101 → 400 INVALID_REQUEST
+  ✓ limit=-1 → 400 INVALID_REQUEST
+  ✓ limit=abc → 400 INVALID_REQUEST
+  ✓ limit=1.5 → 400 INVALID_REQUEST
+  ✓ beforeId=0 → 400 INVALID_REQUEST
+  ✓ beforeId=-1 → 400 INVALID_REQUEST
+  ✓ beforeId=abc → 400 INVALID_REQUEST
+  ✓ B 未读数仅统计对方发送的 2 条
+  ✓ A 未读仅统计 B 发送的 1 条
+  ✓ B 标记已读到 m2 → 204
+  ✓ 已读到 m2 后未读清零
+  ✓ 回退读取更早消息 → 204
+  ✓ last_read 不回退（仍未读 0）
+  ✓ 已读 不存在 messageId → 400 INVALID_REQUEST
+  ✓ 已读 messageId=0 → 400 INVALID_REQUEST
+  ✓ 已读 messageId 负数 → 400 INVALID_REQUEST
+  ✓ 已读跨会话 messageId → 400 INVALID_REQUEST
+  ✓ 消息内容首尾空格被 trim 后存储/广播
+  ✓ 群成员 C 未读 1 且 lastMessage 正确
+  ✓ 群发送者自己不增加未读
+  ✓ 群会话 updatedAt = 最后消息 createdAt
+  ✓ 消息 createdAt 为 ISO 8601 UTC 毫秒格式
+
+## WebSocket 事件校验
+  ✓ ping → pong
+  ✓ 未知 type → INVALID_REQUEST unknown event
+  ✓ 非法 JSON 帧 → INVALID_REQUEST invalid payload
+  ✓ 缺少 type → INVALID_REQUEST
+  ✓ 缺少 clientId → INVALID_REQUEST
+  ✓ clientId 空串 → INVALID_REQUEST
+  ✓ clientId 65 字符 → INVALID_REQUEST
+  ✓ clientId 64 字符 → 消息成功
+  ✓ 2000 字符内容 → 成功
+  ✓ 2001 字符 → INVALID_REQUEST 且回传 clientId
+  ✓ 空白 content → INVALID_REQUEST content is required
+  ✓ conversationId=0 → error 且回传 clientId
+  ✓ conversationId=0 → INVALID_REQUEST
+  ✓ conversationId 负数 → error 且回传 clientId
+  ✓ conversationId 负数 → INVALID_REQUEST
+  ✓ 不存在的会话 → error 且回传 clientId
+  ✓ 不存在会话 → NOT_FOUND
+  ✓ 同一用户多连接 + 对方都收到同一消息
+  · 二进制 JSON 帧: 服务端接受并回复 pong
+
+## Presence 多连接
+  ✓ 第一个连接 → presence.changed online
+  ✓ 第二个连接快照包含自己
+  ✓ 第二个连接不重复广播 online
+  ✓ 两个连接时 REST online=true
+  ✓ 关闭一个连接不广播 offline
+  ✓ 仍有一个连接时 REST online=true
+  ✓ 关闭最后一个连接 → presence.changed offline
+  ✓ 全部断开后 REST online=false
+
+## 契约细节
+  ✓ 响应 Content-Type 为 application/json
+  ✓ /api/users 排除自己
+  ✓ /api/users 按 id 升序
+  ✓ 用户 id 为正整数
+  ✓ /api/users 不含 password_hash
+  ✓ avatarColor 为十六进制颜色
+  ✓ OPTIONS 预检 → 204 且 CORS *
+  ✓ 未知路由 → 404 NOT_FOUND
+  · GET /api/auth/login: status=404 allow=null
+  ✓ 错误 method 返回 405/404（协议未规定）
+  ✓ 错误响应为 {error:{code,message}}
+  ✓ 会话 id 为正整数
+  ✓ 会话 createdAt/updatedAt 为 ISO 8601 UTC 毫秒
+  ✓ 会话成员 id 为正整数
+  ✓ lastMessage createdAt 格式合法
+
+------------------------------------------------------------
+通过 176 项，失败 0 项，观察项 3 项。
+  · [注册参数校验] 注册请求 JSON 后附加内容: status=201 code=undefined
+  · [WebSocket 事件校验] 二进制 JSON 帧: 服务端接受并回复 pong
+  · [契约细节] GET /api/auth/login: status=404 allow=null
