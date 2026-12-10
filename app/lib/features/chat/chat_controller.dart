@@ -294,8 +294,8 @@ class ChatController extends StateNotifier<ChatState> {
     }
   }
 
-  /// 断线期间发出的消息在历史里没有 clientId，用内容 + 发送时间近似匹配，
-  /// 避免服务端其实已落库时本地乐观消息重复显示。
+  /// 断线期间发出的消息在历史里没有 clientId，用内容 + 发送时间一对一近似匹配，
+  /// 避免服务端其实已落库时本地乐观消息重复显示，同时不误删相同文本的其他 pending。
   void _reconcileLocalWithServer() {
     final server = <ChatMessage>[];
     final locals = <ChatMessage>[];
@@ -308,17 +308,10 @@ class ChatController extends StateNotifier<ChatState> {
     }
     if (server.isEmpty || locals.isEmpty) return;
 
-    final kept = <ChatMessage>[];
-    for (final local in locals) {
-      final matched = server.any((candidate) {
-        if (candidate.senderId != local.senderId) return false;
-        if (candidate.content != local.content) return false;
-        final deltaSeconds =
-            candidate.createdAt.difference(local.createdAt).inSeconds.abs();
-        return deltaSeconds <= 300;
-      });
-      if (!matched) kept.add(local);
-    }
+    final kept = reconcileLocalMessages(
+      serverMessages: server,
+      localMessages: locals,
+    );
     if (kept.length == locals.length) return;
     state = state.copyWith(messages: mergeMessages(server, kept));
   }

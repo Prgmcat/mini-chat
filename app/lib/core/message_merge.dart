@@ -49,6 +49,69 @@ List<ChatMessage> mergeMessages(
   return <ChatMessage>[...servers, ...locals];
 }
 
+/// 用服务端历史消解本地乐观消息，返回仍需保留的本地消息。
+///
+/// 规则：
+/// - 有 `clientId` 的服务端消息只做精确匹配，每条最多消费一条同 `clientId` 的本地消息；
+/// - 没有 `clientId` 的历史消息才做一次一对一模糊匹配（同发送者 + 同内容 + 5 分钟内），
+///   且优先消费时间最接近的那条本地消息；
+/// - 每条服务端消息最多消费一条本地消息，避免相同文本的多条 pending 被一并丢弃。
+List<ChatMessage> reconcileLocalMessages({
+  required Iterable<ChatMessage> serverMessages,
+  required Iterable<ChatMessage> localMessages,
+}) {
+  final server = serverMessages
+      .where((message) => message.isServer)
+      .toList(growable: false);
+  final locals =
+      localMessages.where((message) => message.isLocal).toList(growable: false);
+  if (server.isEmpty || locals.isEmpty) return locals;
+
+  final consumedLocals = <int>{};
+
+  // 1) clientId 精确关联优先。
+  for (final serverMessage in server) {
+    final clientId = serverMessage.clientId;
+    if (clientId == null || clientId.isEmpty) continue;
+    for (var index = 0; index < locals.length; index++) {
+      if (consumedLocals.contains(index)) continue;
+      if (locals[index].clientId == clientId) {
+        consumedLocals.add(index);
+        break;
+      }
+    }
+  }
+
+  // 2) 仅对没有 clientId 的历史消息做一对一模糊匹配。
+  const int maxDeltaSeconds = 300;
+  for (final serverMessage in server) {
+    final clientId = serverMessage.clientId;
+    if (clientId != null && clientId.isNotEmpty) continue;
+
+    int? bestIndex;
+    var bestDelta = maxDeltaSeconds + 1;
+    for (var index = 0; index < locals.length; index++) {
+      if (consumedLocals.contains(index)) continue;
+      final local = locals[index];
+      if (local.senderId != serverMessage.senderId) continue;
+      if (local.content != serverMessage.content) continue;
+      final delta =
+          serverMessage.createdAt.difference(local.createdAt).inSeconds.abs();
+      if (delta > maxDeltaSeconds) continue;
+      if (delta < bestDelta) {
+        bestDelta = delta;
+        bestIndex = index;
+      }
+    }
+    if (bestIndex != null) consumedLocals.add(bestIndex);
+  }
+
+  return <ChatMessage>[
+    for (var index = 0; index < locals.length; index++)
+      if (!consumedLocals.contains(index)) locals[index],
+  ];
+}
+
 int? lowestServerId(Iterable<ChatMessage> messages) {
   int? lowest;
   for (final message in messages) {
