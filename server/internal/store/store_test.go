@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"mini-chat/server/internal/model"
@@ -102,6 +103,41 @@ func indexExists(t *testing.T, s *Store, name string) bool {
 	return count > 0
 }
 
+func queryPlan(t *testing.T, s *Store, query string, args ...any) string {
+	t.Helper()
+	rows, err := s.db.Query(`EXPLAIN QUERY PLAN `+query, args...)
+	if err != nil {
+		t.Fatalf("explain query: %v", err)
+	}
+	defer rows.Close()
+	var details []string
+	for rows.Next() {
+		var (
+			id, parent, notUsed int
+			detail              string
+		)
+		if err := rows.Scan(&id, &parent, &notUsed, &detail); err != nil {
+			t.Fatalf("scan query plan: %v", err)
+		}
+		details = append(details, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate query plan: %v", err)
+	}
+	return strings.Join(details, "\n")
+}
+
+func assertClientIDLookupUsesIndex(t *testing.T, s *Store, indexName string) {
+	t.Helper()
+	plan := queryPlan(t, s, messageBySenderClientSelect, 1, "dup-key")
+	if strings.Contains(plan, "SCAN m") || strings.Contains(plan, "SCAN messages") {
+		t.Fatalf("(sender_id, client_id) lookup falls back to a full scan:\n%s", plan)
+	}
+	if !strings.Contains(plan, "SEARCH m") || !strings.Contains(plan, indexName) {
+		t.Fatalf("(sender_id, client_id) lookup does not use %s:\n%s", indexName, plan)
+	}
+}
+
 func TestOpenAddsClientIDColumnAndUniqueIndex(t *testing.T) {
 	path := newLegacyDB(t, false, false)
 	s, err := Open(path)
@@ -112,6 +148,10 @@ func TestOpenAddsClientIDColumnAndUniqueIndex(t *testing.T) {
 	if !indexExists(t, s, clientIDIndexName) {
 		t.Fatalf("%s was not created", clientIDIndexName)
 	}
+	if indexExists(t, s, clientIDLookupIndexName) {
+		t.Fatalf("%s must not exist when the unique index is available", clientIDLookupIndexName)
+	}
+	assertClientIDLookupUsesIndex(t, s, clientIDIndexName)
 
 	ctx := context.Background()
 	page, _, err := s.MessagesPage(ctx, 1, 0, 10)
@@ -150,6 +190,10 @@ func TestOpenSkipsUniqueIndexWhenLegacyDuplicatesExist(t *testing.T) {
 	if indexExists(t, s, clientIDIndexName) {
 		t.Fatalf("%s must be skipped when legacy duplicates exist", clientIDIndexName)
 	}
+	if !indexExists(t, s, clientIDLookupIndexName) {
+		t.Fatalf("%s fallback index was not created", clientIDLookupIndexName)
+	}
+	assertClientIDLookupUsesIndex(t, s, clientIDLookupIndexName)
 	ctx := context.Background()
 	page, _, err := s.MessagesPage(ctx, 1, 0, 10)
 	if err != nil || len(page) != 2 {
@@ -190,6 +234,9 @@ func TestOpenSkipsUniqueIndexWhenLegacyDuplicatesExist(t *testing.T) {
 	defer reopened.Close()
 	if indexExists(t, reopened, clientIDIndexName) {
 		t.Fatalf("%s must stay skipped on restart", clientIDIndexName)
+	}
+	if !indexExists(t, reopened, clientIDLookupIndexName) {
+		t.Fatalf("%s fallback index must survive a restart", clientIDLookupIndexName)
 	}
 	page, _, err = reopened.MessagesPage(ctx, 1, 0, 10)
 	if err != nil || len(page) != 3 {

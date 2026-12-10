@@ -131,18 +131,31 @@ func (s *Store) migrate(ctx context.Context) error {
 	return nil
 }
 
-const clientIDIndexName = "idx_messages_sender_client"
+const (
+	clientIDIndexName       = "idx_messages_sender_client"
+	clientIDLookupIndexName = "idx_messages_sender_client_lookup"
+)
 
+// ensureClientIDIndex tries to build the unique (sender_id, client_id) index.
+// Legacy databases may already contain duplicate keys, so on failure it falls
+// back to a non-unique index with the same predicate; lookups must never
+// degrade into a full table scan. Index problems never block startup because
+// application-level idempotency does not depend on the index.
 func (s *Store) ensureClientIDIndex(ctx context.Context) error {
-	const stmt = `CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_sender_client
+	const uniqueStmt = `CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_sender_client
 		ON messages(sender_id, client_id) WHERE client_id IS NOT NULL`
-	if _, err := s.db.ExecContext(ctx, stmt); err != nil {
-		if isUniqueViolation(err) {
-			log.Printf("WARN: skipping unique index %s: existing messages contain duplicate (sender_id, client_id) pairs; application-level idempotency remains active: %v", clientIDIndexName, err)
-			return nil
-		}
-		return fmt.Errorf("create %s: %w", clientIDIndexName, err)
+	_, uniqueErr := s.db.ExecContext(ctx, uniqueStmt)
+	if uniqueErr == nil {
+		return nil
 	}
+
+	const fallbackStmt = `CREATE INDEX IF NOT EXISTS idx_messages_sender_client_lookup
+		ON messages(sender_id, client_id) WHERE client_id IS NOT NULL`
+	if _, fallbackErr := s.db.ExecContext(ctx, fallbackStmt); fallbackErr != nil {
+		log.Printf("WARN: unique index %s could not be created (%v) and fallback index %s also failed (%v); continuing without an index, application-level idempotency remains active", clientIDIndexName, uniqueErr, clientIDLookupIndexName, fallbackErr)
+		return nil
+	}
+	log.Printf("WARN: unique index %s was not created (%v); created non-unique fallback index %s so (sender_id, client_id) lookups stay indexed; application-level idempotency remains active", clientIDIndexName, uniqueErr, clientIDLookupIndexName)
 	return nil
 }
 
