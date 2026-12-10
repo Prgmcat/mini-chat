@@ -53,9 +53,9 @@ void main() {
       expect(merged.last.content, 'updated');
     });
 
-    test('带 clientId 的服务端消息替换本地乐观消息', () {
+    test('同 senderId + 同 clientId 的服务端消息替换本地乐观消息', () {
       final merged = mergeMessages(
-        [localMessage('c-1')],
+        [localMessage('c-1', senderId: 2)],
         [serverMessage(5, clientId: 'c-1', content: 'ack')],
       );
 
@@ -64,6 +64,20 @@ void main() {
       expect(merged.single.content, 'ack');
       expect(merged.single.clientId, 'c-1');
       expect(merged.single.status, MessageStatus.sent);
+    });
+
+    test('不同 senderId 的服务端消息不替换本地 pending', () {
+      final merged = mergeMessages(
+        [localMessage('c-1', senderId: 2)],
+        [serverMessage(5, clientId: 'c-1', senderId: 1)],
+      );
+
+      expect(merged.where((message) => message.isServer), hasLength(1));
+      expect(merged.where((message) => message.isLocal), hasLength(1));
+      final local = merged.firstWhere((message) => message.isLocal);
+      expect(local.senderId, 2);
+      expect(local.clientId, 'c-1');
+      expect(local.status, MessageStatus.pending);
     });
 
     test('多条本地消息按创建时间追加在服务端消息之后', () {
@@ -158,7 +172,7 @@ void main() {
       expect(kept.single.status, MessageStatus.failed);
     });
 
-    test('历史消息带 clientId 时精确消解', () {
+    test('同 senderId + 同 clientId 精确消解为已发送', () {
       final local = localMessage(
         'c-1',
         content: 'ok',
@@ -179,6 +193,54 @@ void main() {
       );
 
       expect(kept, isEmpty);
+    });
+
+    test('clientId 相同但 senderId 不同时不消费本地 pending', () {
+      final local = localMessage(
+        'c-1',
+        content: 'ok',
+        senderId: 2,
+        createdAt: base,
+      );
+      final otherSender = serverMessage(
+        10,
+        clientId: 'c-1',
+        content: 'ok',
+        senderId: 1,
+        createdAt: base,
+      );
+
+      final kept = reconcileLocalMessages(
+        serverMessages: [otherSender],
+        localMessages: [local],
+      );
+
+      expect(kept, hasLength(1));
+      expect(kept.single.clientId, 'c-1');
+      expect(kept.single.senderId, 2);
+    });
+
+    test('不同发送者的相同文本旧数据不参与模糊匹配', () {
+      final local = localMessage(
+        null,
+        content: 'ok',
+        senderId: 2,
+        createdAt: base,
+      );
+      final otherSender = serverMessage(
+        10,
+        content: 'ok',
+        senderId: 1,
+        createdAt: base,
+      );
+
+      final kept = reconcileLocalMessages(
+        serverMessages: [otherSender],
+        localMessages: [local],
+      );
+
+      expect(kept, hasLength(1));
+      expect(kept.single.senderId, 2);
     });
 
     test('旧历史 clientId=null 不消费带 clientId 的 pending', () {
