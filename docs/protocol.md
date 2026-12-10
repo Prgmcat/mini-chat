@@ -95,7 +95,7 @@
   "type": "dm",
   "name": null,
   "members": [ { "id": 1, "username": "alice", "nickname": "Alice", "avatarColor": "#5B8DEF", "online": true } ],
-  "lastMessage": { "id": 101, "conversationId": 7, "senderId": 1, "senderNickname": "Alice", "senderAvatarColor": "#5B8DEF", "type": "text", "content": "你好", "createdAt": "2026-12-10T08:30:00.000Z" },
+  "lastMessage": { "id": 101, "conversationId": 7, "senderId": 1, "senderNickname": "Alice", "senderAvatarColor": "#5B8DEF", "type": "text", "content": "你好", "createdAt": "2026-12-10T08:30:00.000Z", "clientId": "7d0b..." },
   "unreadCount": 0,
   "updatedAt": "2026-12-10T08:30:00.000Z",
   "createdAt": "2026-12-10T08:00:00.000Z"
