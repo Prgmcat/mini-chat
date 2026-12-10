@@ -1,7 +1,7 @@
 # mini-chat MVP 独立 QA 测试报告
 
 - 日期：2026-12-10
-- 测试分支 / commit：`Prgmcat/qa`；初始测试基于 `3ce6f06`，P2 修复复核更新到 `cb00a56`（见 §8）
+- 测试分支 / commit：`Prgmcat/qa`；初始测试基于 `3ce6f06`，P2 修复复核更新到 `cb00a56`（见 §8），协议 v1.1 残余 P2 根除复核更新到 `41e88d2`（见 §9）
 - 初始基线包含：`4d4f2ee`、`4e67d38`、`3ce6f06`；复核包含：`ab0185e`、`2194db1`、`cb00a56`
 - 工作区：`C:\Users\Prgmcat\orca\workspaces\mini-chat\qa`（独立 worktree）
 - 被测范围：`server/` Go 后端、`app/` Flutter 客户端、`docs/protocol.md` 契约一致性
@@ -248,6 +248,8 @@
   3. 长期方案：服务端持久化/历史返回 `clientId`（需协议变更）。
   4. 增加一个回归测试：旧历史同文本消息 + 新 pending 同文本，断言新 pending 保留。
 
+> 该残余风险已由协议 v1.1（服务端持久化并返回 `clientId`）根治，复核见 §9。
+
 ### 8.4 复核结论
 
 - 两项修复均确认生效：P2-1 完整修复；P2-2 目标缺陷修复，残余风险已复现并记录。
@@ -265,3 +267,72 @@
 - `qa/logs/p2-flutter-analyze.log`
 - `qa/logs/p2-reconcile-check.log`
 - 复核脚本：`qa/scripts/p2-server-verify.mjs`、`qa/scripts/p2-reconcile-check.dart`
+
+## 9. 协议 v1.1 残余 P2 根除复核（2026-12-10，基于 `41e88d2`）
+
+- 复核对象：`d227ad0`（协议 v1.1）、`464c129`（server 持久化/返回 `clientId` 与旧库迁移）、`8c0fefa`（app 精确消解）、`b4f24fc`（docs 示例），集成为 `41e88d2`。
+- 工作树：执行 `git merge --ff-only main`，成功快进到 `41e88d2`。
+- 环境：Go 1.27.0 / Flutter 3.16.8 / Dart 3.2.5 / Node 24.14.1；临时 DB + `18791`/`18792`，`JWT_SECRET=qa-secret`；未启动 GUI，未触碰 `8787`。
+
+### 9.1 服务端验证（clientId 持久化与旧库迁移）
+
+| 验证项 | 结果 | 证据 |
+| --- | --- | --- |
+| WS 发送后，发送方/接收方 `message.new` 的顶层 `clientId` 与 `message.clientId` 均等于发送值 | pass（4/4 事件） | `qa/logs/v11-server-seed.log` |
+| 两条同内容、不同 `clientId` 的消息 id 不同，REST 历史两条都在且 clientId 可区分 | pass | 同上 |
+| REST 历史顺序/内容与 WS 消息 id 一致 | pass | 同上 |
+| 会话详情 `lastMessage.clientId` = 第二条 | pass | 同上 |
+| 会话列表 `lastMessage.clientId` = 第二条 | pass | 同上 |
+| 旧 schema（无 `client_id`，2 行数据）启动后自动迁移，历史/详情/列表均可读，数据与 id 不变 | pass | `qa/logs/v11-legacy-schema.log`、`qa/logs/v11-server-after.log` |
+| 旧行在 REST 历史/会话详情/会话列表中序列化为 `"clientId": null`（key 存在） | pass（14/14） | `qa/logs/v11-server-after.log` |
+| 迁移后新发 WS 消息持久化并在历史/`lastMessage` 返回新 `clientId` | pass | 同上 |
+| 二次启动迁移幂等：`client_id` 列仍只有 1 个，消息数/id 稳定，读写正常 | pass（7/7）；列数 1→1，行数 3 | `qa/logs/v11-server-reopen.log`、`qa/logs/v11-legacy-schema.log` |
+| 新增 `TestMessageClientIDPersistence` / `TestLegacyMessageClientIDSerializesAsNull` / `TestMessageClientIDMigrationFromLegacySchema` | pass 3/3 | `qa/logs/v11-go-clientid-tests.log` |
+| `go test -count=1 ./...` | pass | `qa/logs/v11-go-test.log` |
+| `scripts/smoke.mjs`（fresh DB） | pass 39/39 | `qa/logs/v11-smoke.log` |
+
+说明：smoke 脚本假定干净数据库；在已有历史消息的 v1.1 验证库上直接运行会因“接收方未读数”基线不符而失败，换 fresh DB + `18792` 后 39/39 通过，属测试数据前置条件，不是回归。
+
+### 9.2 客户端验证（精确消解与残余场景）
+
+| 验证项 | 结果 | 证据 |
+| --- | --- | --- |
+| 全量 `flutter test` | pass 76/76 | `qa/logs/v11-flutter-test.log` |
+| `message_merge_test.dart` + `realtime_event_test.dart` + `models_test.dart` | pass 35/35 | `qa/logs/v11-app-focused-tests.log` |
+| `flutter analyze` | 0 issue | `qa/logs/v11-flutter-analyze.log` |
+| 独立 Dart 复核（不依赖 app/test） | pass 19/19，1 项新观察 | `qa/logs/v11-reconcile-check.log` |
+
+独立复核关键场景：
+
+- **原残余场景**：历史消息 `clientId=A` + 本地 pending `clientId=B`（同发送者/同内容，5 分钟内）→ B 保留为 pending；failed 状态下同样保留可重试。**B 不再被 A 消费**。
+- **正常场景**：pending `clientId=B` 对应历史 `clientId=B` → 精确消解为已发送。
+- 两条同文本 pending，仅对应 clientId 的一条被消解。
+- 历史 clientId 与任何本地都不同时，不回退模糊匹配。
+- 双方都无 clientId 的旧数据：一对一模糊匹配仍正常。
+- 旧历史 `clientId=null` + 新本地 `clientId=B`：B 保留（保守行为，见 §9.3）。
+- `ChatMessage.fromJson` 解析 REST 历史 `clientId`、显式参数优先、缺失/空串 → null。
+- `mergeMessages`：clientId 一致时替换 pending；不一致或无 clientId 旧历史时保留 pending。
+- 断线补拉形态：已确认 A 被消解，未落库 B 保留可重试。
+
+### 9.3 新观察与遗留限制（均非阻塞）
+
+1. **旧历史无 clientId 的保守行为（协议已定义）**：旧行 `clientId=null`，带 clientId 的新 pending 不会被模糊消解，保留为 pending/failed。若该 pending 实际已被旧服务端落库但 ack 丢失，用户重试可能产生重复消息；只影响升级窗口，属协议 v1.1 接受的保守策略。
+2. **精确匹配未绑定发送者（加固建议）**：`mergeMessages`/`reconcileLocalMessages` 仅按 clientId 匹配，不校验 `senderId`。同会话成员（或客户端 bug）复用某个 pending 的 clientId 时，接收端会移除该 pending；正常 UUID 碰撞概率可忽略。独立脚本已确认该行为（`qa/logs/v11-reconcile-check.log` 新观察）。建议本地消解时要求 `senderId` 一致。
+3. **服务端不强制 clientId 唯一/幂等**：同一 clientId 连续发送两次会产生两条消息（本次探针 ids 41/42，未去重）；客户端重试复用 clientId，ack 丢失后可能产生重复历史。协议称其为“幂等标识”，建议明确仅为客户端消解用途，或按 `(sender_id, client_id)` 做服务端去重并返回既有消息。证据：`qa/logs/v11-idempotency-probe.log`。
+4. **迁移并发**：迁移通过“查列 → ALTER TABLE”，若两个服务进程同时对旧库启动，存在重复 ALTER 的竞态；单实例启动无问题。本次未测试并发启动，记为部署注意项。
+
+### 9.4 复核结论
+
+- **残余 P2 已根除**：协议 v1.1 下服务端持久化并返回 `clientId`，客户端精确消解；原“同日同文本旧历史消费新 pending”的场景已独立复现为“B 保留”，不再发生。
+- 旧 schema 自动迁移、旧数据 `clientId:null` 序列化、二次启动幂等均验证通过；39 项 smoke、`go test`、`flutter test` 76 项、`analyze` 无回归。
+- 未发现 P0/P1 或阻塞发布的新问题；§9.3 的 2 项加固建议与 1 项遗留限制建议后续跟踪，不影响本次发布结论。
+
+### 9.5 复核证据文件
+
+- `qa/logs/v11-go-clientid-tests.log`、`qa/logs/v11-go-test.log`
+- `qa/logs/v11-smoke.log`、`qa/logs/v11-smoke-seed.log`、`qa/logs/v11-smoke-server.log`
+- `qa/logs/v11-server-seed.log`、`qa/logs/v11-server-after.log`、`qa/logs/v11-server-reopen.log`
+- `qa/logs/v11-legacy-schema.log`、`qa/logs/v11-server-1.log`、`qa/logs/v11-server-2.log`、`qa/logs/v11-server-3.log`
+- `qa/logs/v11-flutter-test.log`、`qa/logs/v11-app-focused-tests.log`、`qa/logs/v11-flutter-analyze.log`
+- `qa/logs/v11-reconcile-check.log`、`qa/logs/v11-idempotency-probe.log`
+- 复核脚本：`qa/scripts/v11-server-verify.mjs`、`qa/scripts/v11-reconcile-check.dart`、`qa/scripts/v11-idempotency-probe.mjs`

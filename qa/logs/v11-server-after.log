@@ -1,0 +1,19 @@
+
+## phase=after
+  ✓ 迁移后历史可读
+  ✓ 迁移后旧消息数量不变
+  ✓ 迁移后旧消息 id 不变
+  ✓ 旧历史 全部包含 "clientId": null
+  ✓ 迁移后会话 lastMessage id 不变
+  ✓ 迁移后会话 lastMessage 序列化 clientId=null
+  ✓ 迁移后会话列表 lastMessage clientId=null
+  ✓ 迁移后 WS message.clientId 正常
+  ✓ 迁移后 WS 顶层 clientId 正常
+  ✓ 迁移后新消息落库
+  ✓ 迁移后旧历史 全部包含 "clientId": null
+  ✓ 新消息 clientId/content 正确
+  ✓ 新消息 id 与 WS 一致
+  ✓ 迁移后会话 lastMessage 更新为新 clientId
+
+--------------------------------------------------------
+通过 14 项，失败 0 项。

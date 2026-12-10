@@ -1,0 +1,21 @@
+
+## phase=seed
+  ✓ 创建/复用 DM
+  ✓ 第一条发送方 顶层 clientId 正确
+  ✓ 第一条发送方 message.clientId 正确
+  ✓ 第一条接收方 顶层 clientId 正确
+  ✓ 第一条接收方 message.clientId 正确
+  ✓ 第二条发送方 顶层 clientId 正确
+  ✓ 第二条发送方 message.clientId 正确
+  ✓ 第二条接收方 顶层 clientId 正确
+  ✓ 第二条接收方 message.clientId 正确
+  ✓ 同内容不同 clientId 的消息 id 不同
+  ✓ REST 历史返回两条
+  ✓ 两条历史内容相同
+  ✓ 历史 clientId 与发送值一致且可区分
+  ✓ 历史顺序与 WS 消息 id 一致
+  ✓ 会话详情 lastMessage.clientId 为第二条
+  ✓ 会话列表 lastMessage.clientId 为第二条
+
+--------------------------------------------------------
+通过 16 项，失败 0 项。

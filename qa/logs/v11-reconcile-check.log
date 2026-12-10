@@ -1,0 +1,34 @@
+## 原残余场景：旧历史 clientId=A + 新 pending clientId=B
+  ✓ B 未被 A 消费，仍然保留
+  ✓ 保留项状态仍为 pending
+## 原残余场景（failed 状态）
+  ✓ failed 的 B 仍可重试
+## 正常场景：pending 与历史 clientId 一致
+  ✓ clientId 一致的 pending 被精确消解为已发送
+## 两条同文本 pending，仅对应 clientId 的一条被消解
+  ✓ 只消解 c-1，保留 c-2
+## 历史 clientId 与任何本地消息都不匹配时，不回退模糊匹配
+  ✓ c-1 保留
+## 双方都无 clientId 的旧数据：一对一模糊匹配仍工作
+  ✓ 旧本地/旧历史按同发送者 + 同内容 + 5 分钟消解
+  ✓ 旧数据一对一：一条历史最多消费一条本地
+## 遗留限制：旧历史 clientId=null + 新本地 clientId=B
+  ✓ 保守行为：B 不被旧历史消解（可能显示为重复/待重试）
+## 模型解析：ChatMessage.fromJson 的 clientId
+  ✓ REST 历史解析 clientId
+  ✓ 显式参数优先于 JSON 字段
+  ✓ 缺失 clientId → null
+  ✓ 空 clientId → null
+## mergeMessages：REST 历史带 clientId 时的去重
+  ✓ clientId 一致的历史替换本地 pending
+  ✓ clientId 不一致时保留本地 pending
+  ✓ 旧历史（无 clientId）不会在 merge 阶段误删带 clientId 的 pending
+## 断线补拉形态：多条历史 + 未落库 pending
+  ✓ A 被消解，B 保留可重试
+  ✓ 合并后服务端消息在前、本地 pending 在后
+## 新观察：clientId 精确匹配未绑定发送者
+  ✓ 确认：其他发送者复用同一 clientId 会消解本地 pending
+
+--------------------------------------------------------
+通过 19 项，失败 0 项，新观察 1 项。
+  ! clientId 精确匹配未校验发送者：同会话成员（或客户端 bug）复用某个 pending 的 clientId 时，receiving 端会把它当成自己的确认而移除 pending；正常 UUID 碰撞概率可忽略，但可考虑在本地消解时要求 senderId 一致。
