@@ -88,6 +88,60 @@ void main() {
       expect(message.clientId, 'client-1');
     });
 
+    test('协议 v1.1 历史消息解析 clientId', () {
+      final message = ChatMessage.fromJson(const {
+        'id': 103,
+        'conversationId': 7,
+        'senderId': 1,
+        'senderNickname': 'Alice',
+        'senderAvatarColor': '#5B8DEF',
+        'type': 'text',
+        'content': 'history',
+        'clientId': 'history-client',
+        'createdAt': '2026-12-10T08:30:00.000Z',
+      });
+
+      expect(message.clientId, 'history-client');
+    });
+
+    test('显式 clientId 参数覆盖 JSON 字段', () {
+      final message = ChatMessage.fromJson(
+        const {
+          'id': 104,
+          'conversationId': 7,
+          'senderId': 1,
+          'senderNickname': 'Alice',
+          'senderAvatarColor': '#5B8DEF',
+          'type': 'text',
+          'content': 'override',
+          'clientId': 'json-client',
+          'createdAt': '2026-12-10T08:30:00.000Z',
+        },
+        clientId: 'explicit-client',
+      );
+
+      expect(message.clientId, 'explicit-client');
+    });
+
+    test('缺失或空 clientId 解析为 null', () {
+      const base = {
+        'id': 105,
+        'conversationId': 7,
+        'senderId': 1,
+        'senderNickname': 'Alice',
+        'senderAvatarColor': '#5B8DEF',
+        'type': 'text',
+        'content': 'legacy',
+        'createdAt': '2026-12-10T08:30:00.000Z',
+      };
+
+      expect(ChatMessage.fromJson(base).clientId, isNull);
+      expect(
+        ChatMessage.fromJson({...base, 'clientId': ''}).clientId,
+        isNull,
+      );
+    });
+
     test('本地消息 id 为 0 且可复制状态', () {
       final local = ChatMessage(
         id: 0,
@@ -200,7 +254,7 @@ void main() {
       expect(result.user.online, isFalse);
     });
 
-    test('MessagePage 解析消息与 hasMore', () {
+    test('MessagePage 解析消息、clientId 与 hasMore', () {
       final page = MessagePage.fromJson(const {
         'messages': [
           {
@@ -211,6 +265,7 @@ void main() {
             'senderAvatarColor': '#5B8DEF',
             'type': 'text',
             'content': 'hi',
+            'clientId': 'history-1',
             'createdAt': '2026-12-10T08:30:00.000Z',
           },
         ],
@@ -219,6 +274,7 @@ void main() {
 
       expect(page.messages, hasLength(1));
       expect(page.messages.first.content, 'hi');
+      expect(page.messages.first.clientId, 'history-1');
       expect(page.hasMore, isTrue);
     });
   });
