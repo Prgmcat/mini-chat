@@ -1,8 +1,9 @@
-# mini-chat 通信协议 v1.0
+# mini-chat 通信协议 v1.1
 
 - 日期：2026-12-10
 - 适用范围：`server/` 后端与 `app/` Flutter 客户端
 - 本文件是前后端唯一契约。实现与本文不一致时以本文为准；确需变更必须先更新本文。
+- v1.1 变更：`Message` 对象增加 `clientId`，服务端持久化并在 REST 历史与 WS 广播中返回，供客户端精确消解乐观消息。
 
 ## 1. 通用约定
 
@@ -76,12 +77,14 @@
   "senderAvatarColor": "#5B8DEF",
   "type": "text",
   "content": "你好",
-  "createdAt": "2026-12-10T08:30:00.000Z"
+  "createdAt": "2026-12-10T08:30:00.000Z",
+  "clientId": "7d0b..."
 }
 ```
 
 - MVP 只支持 `type = "text"`。
-- WS `message.new` 额外带 `clientId`（见 3.2）。
+- `clientId`：发送方通过 WS `message.send` 提交的幂等标识。服务端将其持久化，并在 REST 历史消息与 WS 广播中返回；历史数据或非客户端来源的消息可能为 `null`。
+- WS `message.new` 顶层的 `clientId` 与 `message.clientId` 相同（兼容旧客户端），客户端应优先使用 `message.clientId`。
 - `senderNickname`、`senderAvatarColor` 为服务端冗余填充，便于客户端直接渲染。
 
 ### 2.3 Conversation
@@ -282,12 +285,13 @@ ws://<host>:8787/ws?token=<jwt>
     "senderAvatarColor": "#5B8DEF",
     "type": "text",
     "content": "你好",
-    "createdAt": "2026-12-10T08:30:00.000Z"
+    "createdAt": "2026-12-10T08:30:00.000Z",
+    "clientId": "7d0b..."
   }
 }
 ```
 
-- `clientId` 原样回传发送方提交的值；发送方据此把乐观消息替换为服务端消息。接收方忽略该字段。
+- 顶层 `clientId` 原样回传发送方提交的值；`message.clientId` 为权威值，两者相同。发送方据此把乐观消息替换为服务端消息，接收方忽略该字段。
 
 心跳响应：
 
@@ -334,6 +338,7 @@ ws://<host>:8787/ws?token=<jwt>
   2. 对当前打开的会话，按已有最大消息 id 补拉（用 `beforeId` 分页拉取缺失区间，或直接拉最新一页后按 id 去重）；
   3. 按消息 `id` 去重，按 `id` 升序渲染。
 - 自己发出的消息若在断线期间未收到确认，重连后以服务端历史为准。
+- 消解本地 pending 消息时，优先用 `message.clientId` 与服务端历史做精确匹配（每条服务端消息最多消费一条本地消息）。仅当历史消息的 `clientId` 为 `null`（旧数据）时，才退化为“同发送者 + 同内容 + 5 分钟内”的一对一近似匹配；不得让带 `clientId` 的本地消息匹配 `clientId` 为 `null` 的历史消息。
 
 ## 5. 数据模型（SQLite）
 
@@ -370,6 +375,7 @@ messages (
   sender_id INTEGER NOT NULL REFERENCES users(id),
   type TEXT NOT NULL DEFAULT 'text',
   content TEXT NOT NULL,
+  client_id TEXT,              -- 发送方幂等标识；旧数据为 NULL
   created_at TEXT NOT NULL
 );
 
@@ -377,7 +383,7 @@ CREATE INDEX idx_messages_conversation_id ON messages(conversation_id, id);
 CREATE INDEX idx_members_user ON conversation_members(user_id);
 ```
 
-服务启动时自动建表；启用 `PRAGMA journal_mode = WAL` 与 `PRAGMA foreign_keys = ON`。
+服务启动时自动建表；启用 `PRAGMA journal_mode = WAL` 与 `PRAGMA foreign_keys = ON`。对已有数据库，启动时须检测并执行 `ALTER TABLE messages ADD COLUMN client_id TEXT`（仅在列不存在时）。
 
 ## 6. 服务端配置
 
