@@ -1083,6 +1083,144 @@ func TestMessageClientIDMigrationFromLegacySchema(t *testing.T) {
 	}
 }
 
+func TestMessageSendIdempotentSameClientID(t *testing.T) {
+	env := newTestEnv(t)
+	alice := env.register("alice", "Alice")
+	bob := env.register("bob", "Bob")
+	convID := env.createDM(alice.Token, bob.ID)
+
+	aliceConn := env.dial(alice.Token)
+	bobConn := env.dial(bob.Token)
+	readEventType(t, aliceConn, "presence.snapshot")
+	readEventType(t, bobConn, "presence.snapshot")
+
+	send := func() {
+		writeEvent(t, aliceConn, map[string]any{
+			"type": "message.send", "clientId": "dup-client", "conversationId": convID, "content": "hello once",
+		})
+	}
+
+	send()
+	firstSender := readEventType(t, aliceConn, "message.new")
+	firstReceiver := readEventType(t, bobConn, "message.new")
+	first := messageFromEvent(t, firstSender)
+	if got := messageFromEvent(t, firstReceiver); got.ID != first.ID {
+		t.Fatalf("receiver id = %d, want %d", got.ID, first.ID)
+	}
+
+	// A second sender connection must also receive the idempotent confirmation.
+	aliceConn2 := env.dial(alice.Token)
+	readEventType(t, aliceConn2, "presence.snapshot")
+
+	// Retry with the same clientId: same message is returned to the sender only.
+	send()
+	secondSender := readEventType(t, aliceConn, "message.new")
+	secondSender2 := readEventType(t, aliceConn2, "message.new")
+	second := messageFromEvent(t, secondSender)
+	second2 := messageFromEvent(t, secondSender2)
+	if second.ID != first.ID || second2.ID != first.ID {
+		t.Fatalf("duplicate send ids = %d,%d, want %d", second.ID, second2.ID, first.ID)
+	}
+	events := map[string]map[string]any{"first": firstSender, "second": secondSender, "second-connection": secondSender2}
+	for name, event := range events {
+		if event["clientId"] != "dup-client" {
+			t.Fatalf("%s top-level clientId = %v", name, event["clientId"])
+		}
+		msg := messageFromEvent(t, event)
+		if msg.ClientID == nil || *msg.ClientID != "dup-client" {
+			t.Fatalf("%s message.clientId = %v", name, msg.ClientID)
+		}
+	}
+
+	// Other members must not receive the duplicate broadcast. Bob's next frame
+	// after the retry must be the marker message he sends below.
+	writeEvent(t, bobConn, map[string]any{
+		"type": "message.send", "clientId": "bob-after", "conversationId": convID, "content": "after",
+	})
+	readEventType(t, aliceConn, "message.new")
+	bobNext := readEvent(t, bobConn)
+	if bobNext["type"] != "message.new" {
+		t.Fatalf("bob next event = %v, want message.new", bobNext["type"])
+	}
+	marker := messageFromEvent(t, bobNext)
+	if marker.Content != "after" {
+		t.Fatalf("bob received an unexpected message: %+v", marker)
+	}
+
+	history, hasMore, status, raw := env.messages(alice.Token, convID, "")
+	if status != http.StatusOK || hasMore || len(history) != 2 {
+		t.Fatalf("history: status=%d hasMore=%v len=%d body=%s", status, hasMore, len(history), raw)
+	}
+	if history[0].ID != first.ID || history[1].ID != marker.ID {
+		t.Fatalf("history ids = %d,%d, want %d,%d", history[0].ID, history[1].ID, first.ID, marker.ID)
+	}
+}
+
+func TestMessageSendSameClientIDDifferentSenders(t *testing.T) {
+	env := newTestEnv(t)
+	alice := env.register("alice", "Alice")
+	bob := env.register("bob", "Bob")
+	convID := env.createDM(alice.Token, bob.ID)
+
+	aliceConn := env.dial(alice.Token)
+	bobConn := env.dial(bob.Token)
+	readEventType(t, aliceConn, "presence.snapshot")
+	readEventType(t, bobConn, "presence.snapshot")
+
+	fromAlice := sendMessage(t, aliceConn, bobConn, convID, "same content", "shared-key")
+	fromBob := sendMessage(t, bobConn, aliceConn, convID, "same content", "shared-key")
+	if fromAlice.ID == fromBob.ID {
+		t.Fatalf("different senders reused message id %d", fromAlice.ID)
+	}
+
+	history, _, status, raw := env.messages(alice.Token, convID, "")
+	if status != http.StatusOK || len(history) != 2 {
+		t.Fatalf("history: status=%d len=%d body=%s", status, len(history), raw)
+	}
+	if history[0].SenderID != alice.ID || history[1].SenderID != bob.ID {
+		t.Fatalf("history senders = %d,%d", history[0].SenderID, history[1].SenderID)
+	}
+	for _, msg := range history {
+		if msg.ClientID == nil || *msg.ClientID != "shared-key" {
+			t.Fatalf("history clientId = %v", msg.ClientID)
+		}
+	}
+}
+
+func TestMessageSendClientIDAcrossConversationsRejected(t *testing.T) {
+	env := newTestEnv(t)
+	alice := env.register("alice", "Alice")
+	bob := env.register("bob", "Bob")
+	carol := env.register("carol", "Carol")
+	convAB := env.createDM(alice.Token, bob.ID)
+	convAC := env.createDM(alice.Token, carol.ID)
+
+	aliceConn := env.dial(alice.Token)
+	readEventType(t, aliceConn, "presence.snapshot")
+
+	writeEvent(t, aliceConn, map[string]any{
+		"type": "message.send", "clientId": "cross-key", "conversationId": convAB, "content": "first",
+	})
+	readEventType(t, aliceConn, "message.new")
+
+	writeEvent(t, aliceConn, map[string]any{
+		"type": "message.send", "clientId": "cross-key", "conversationId": convAC, "content": "second",
+	})
+	errEvent := readEvent(t, aliceConn)
+	if errEvent["type"] != "error" || errEvent["code"] != "INVALID_REQUEST" || errEvent["clientId"] != "cross-key" {
+		t.Fatalf("cross-conversation error = %+v", errEvent)
+	}
+
+	abMessages, _, _, _ := env.messages(alice.Token, convAB, "")
+	if len(abMessages) != 1 {
+		t.Fatalf("conversation AB messages = %d, want 1", len(abMessages))
+	}
+	acMessages, _, _, _ := env.messages(alice.Token, convAC, "")
+	if len(acMessages) != 0 {
+		t.Fatalf("conversation AC messages = %d, want 0", len(acMessages))
+	}
+}
+
 func TestConversationListOrdering(t *testing.T) {
 	env := newTestEnv(t)
 	alice := env.register("alice", "Alice")
