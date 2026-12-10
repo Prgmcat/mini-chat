@@ -26,6 +26,22 @@ pnpm-debug.log*
 # Coverage
 coverage/
 
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+app/android/.gradle/
+app/.gradle/
+
+# Local runtime data
+server/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db-wal
+*.db-shm
+
 # Editor / OS
 .vscode/*
 !.vscode/extensions.json
