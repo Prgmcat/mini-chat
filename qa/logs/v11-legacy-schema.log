@@ -1,7 +1,0 @@
-columns=id,conversation_id,sender_id,type,content,created_at
-message_count=2
-columns=id,conversation_id,sender_id,type,content,created_at,client_id
-client_id_count=1
-rows=[(1, 'same text v1.1', None), (2, 'same text v1.1', None), (3, 'post migration message', 'v11-post-6ea6e538-9d7f-4dd3-acca-736792919c17')]
-post_restart_client_id_count=1
-rows=3

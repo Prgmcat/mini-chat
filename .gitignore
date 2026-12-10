@@ -55,3 +55,6 @@ Thumbs.db
 
 # Stable server binary (avoids Windows Firewall re-prompts)
 server/bin/
+
+# QA logs (local evidence, not tracked)
+qa/logs/

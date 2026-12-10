@@ -1,2 +1,0 @@
-rows= 5
-indexes= [('idx_messages_conversation_id',)]

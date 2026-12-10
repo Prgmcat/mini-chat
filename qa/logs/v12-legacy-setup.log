@@ -1,3 +1,0 @@
-rows= 5
-indexes= [('idx_messages_conversation_id',)]
-dup_pairs= [(1, 'v12-x-64f1642d-a2a3-4646-b623-592c16e0ec0a', 2)]

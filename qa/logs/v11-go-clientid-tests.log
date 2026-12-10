@@ -1,8 +1,0 @@
-=== RUN   TestMessageClientIDPersistence
---- PASS: TestMessageClientIDPersistence (0.15s)
-=== RUN   TestLegacyMessageClientIDSerializesAsNull
---- PASS: TestLegacyMessageClientIDSerializesAsNull (0.14s)
-=== RUN   TestMessageClientIDMigrationFromLegacySchema
---- PASS: TestMessageClientIDMigrationFromLegacySchema (0.07s)
-PASS
-ok  	mini-chat/server/internal/httpapi	2.030s

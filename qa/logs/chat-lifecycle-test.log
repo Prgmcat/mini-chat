@@ -1,9 +1,0 @@
-Flutter assets will be downloaded from https://storage.flutter-io.cn. Make sure you trust this source!
-00:00 +0: loading C:/Users/Prgmcat/orca/workspaces/mini-chat/qa/app/test/chat_lifecycle_test.dart
-00:00 +0: ActiveConversationController 延迟 leave 不会误清后进入的会话
-00:00 +1: ActiveConversationController 返回上一个会话后恢复为栈顶
-00:00 +2: ActiveConversationController 重复 enter 不产生重复项
-00:00 +3: ChatPage 生命周期 dispose 阶段不修改 active provider，延迟到帧末清理
-00:00 +4: ChatPage 生命周期 A→B→A 返回后 active 恢复为 A
-00:01 +5: ChatPage 生命周期 卸载后到达的实时消息被忽略，不更新状态也不重建已销毁 element
-00:01 +6: All tests passed!

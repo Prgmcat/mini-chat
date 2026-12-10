@@ -1,2 +1,0 @@
-2026/12/10 17:01:25.901001 WARN: unique index idx_messages_sender_client was not created (constraint failed: UNIQUE constraint failed: messages.sender_id, messages.client_id (2067)); created non-unique fallback index idx_messages_sender_client_lookup so (sender_id, client_id) lookups stay indexed; application-level idempotency remains active
-2026/12/10 17:01:25.925943 mini-chat server listening on :18791 (db=C:/Users/Prgmcat/AppData/Local/Temp/mini-chat-qa-fallback/dup.db)
