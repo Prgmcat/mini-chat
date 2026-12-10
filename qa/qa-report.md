@@ -175,6 +175,8 @@
 
 ## 7. 证据文件
 
+> 日志文件仅作为本地测试证据保留，未纳入版本控制（`qa/logs/` 已在 `.gitignore` 中）。仓库保留本报告与 `qa/scripts/` 下的可复现脚本。
+
 - `qa/logs/go-test-final.log`
 - `qa/logs/smoke-final.log`
 - `qa/logs/adversarial-final.log`
