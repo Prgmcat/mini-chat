@@ -7,6 +7,7 @@ ChatMessage serverMessage(
   String? clientId,
   String content = 'server',
   int senderId = 2,
+  DateTime? createdAt,
 }) {
   return ChatMessage(
     id: id,
@@ -15,7 +16,7 @@ ChatMessage serverMessage(
     senderNickname: 'Bob',
     senderAvatarColor: '#E8833A',
     content: content,
-    createdAt: DateTime.utc(2026, 1, 1).add(Duration(seconds: id)),
+    createdAt: createdAt ?? DateTime.utc(2026, 1, 1).add(Duration(seconds: id)),
     clientId: clientId,
   );
 }
@@ -25,12 +26,13 @@ ChatMessage localMessage(
   DateTime? createdAt,
   MessageStatus status = MessageStatus.pending,
   String content = 'local',
+  int senderId = 1,
 }) {
   return ChatMessage(
     id: 0,
     conversationId: 7,
-    senderId: 1,
-    senderNickname: 'Alice',
+    senderId: senderId,
+    senderNickname: senderId == 1 ? 'Alice' : 'Bob',
     senderAvatarColor: '#5B8DEF',
     content: content,
     createdAt: createdAt ?? DateTime.utc(2026, 1, 1),
@@ -118,6 +120,240 @@ void main() {
       expect(lowestServerId([localMessage('c-1')]), isNull);
       expect(highestServerId([localMessage('c-1')]), isNull);
       expect(highestServerId(const []), isNull);
+    });
+  });
+
+  group('reconcileLocalMessages', () {
+    final base = DateTime.utc(2026, 1, 1, 8);
+
+    test('两条相同文本只消费一条服务端消息，未确认的保留', () {
+      final first = localMessage(
+        'c-1',
+        content: 'ok',
+        senderId: 2,
+        createdAt: base.add(const Duration(seconds: 4)),
+        status: MessageStatus.failed,
+      );
+      final confirmed = localMessage(
+        'c-2',
+        content: 'ok',
+        senderId: 2,
+        createdAt: base.add(const Duration(seconds: 10)),
+      );
+      final server = serverMessage(
+        10,
+        content: 'ok',
+        senderId: 2,
+        createdAt: base.add(const Duration(seconds: 10)),
+      );
+
+      final kept = reconcileLocalMessages(
+        serverMessages: [server],
+        localMessages: [first, confirmed],
+      );
+
+      expect(kept, hasLength(1));
+      expect(kept.single.clientId, 'c-1');
+      expect(kept.single.status, MessageStatus.failed);
+    });
+
+    test('有 clientId 时优先精确匹配，不重复消费同文本本地消息', () {
+      final first = localMessage(
+        'c-1',
+        content: 'ok',
+        senderId: 2,
+        createdAt: base.add(const Duration(seconds: 5)),
+      );
+      final second = localMessage(
+        'c-2',
+        content: 'ok',
+        senderId: 2,
+        createdAt: base.add(const Duration(seconds: 10)),
+      );
+      final server = serverMessage(
+        10,
+        clientId: 'c-2',
+        content: 'ok',
+        senderId: 2,
+        createdAt: base.add(const Duration(seconds: 10)),
+      );
+
+      final kept = reconcileLocalMessages(
+        serverMessages: [server],
+        localMessages: [first, second],
+      );
+
+      expect(kept, hasLength(1));
+      expect(kept.single.clientId, 'c-1');
+    });
+
+    test('clientId 不匹配的服务端消息不参与模糊匹配', () {
+      final local = localMessage(
+        'c-1',
+        content: 'ok',
+        senderId: 2,
+        createdAt: base,
+      );
+      final server = serverMessage(
+        10,
+        clientId: 'other-client',
+        content: 'ok',
+        senderId: 2,
+        createdAt: base.add(const Duration(seconds: 1)),
+      );
+
+      final kept = reconcileLocalMessages(
+        serverMessages: [server],
+        localMessages: [local],
+      );
+
+      expect(kept, hasLength(1));
+      expect(kept.single.clientId, 'c-1');
+    });
+
+    test('无 clientId 的历史消息一对一模糊匹配消费一条', () {
+      final local = localMessage(
+        'c-1',
+        content: 'ok',
+        senderId: 2,
+        createdAt: base,
+      );
+      final server = serverMessage(
+        10,
+        content: 'ok',
+        senderId: 2,
+        createdAt: base.add(const Duration(seconds: 3)),
+      );
+
+      final kept = reconcileLocalMessages(
+        serverMessages: [server],
+        localMessages: [local],
+      );
+
+      expect(kept, isEmpty);
+    });
+
+    test('无 clientId 时不同内容、不同发送者或超时都不匹配', () {
+      final local = localMessage(
+        'c-1',
+        content: 'ok',
+        senderId: 2,
+        createdAt: base,
+      );
+
+      expect(
+        reconcileLocalMessages(
+          serverMessages: [
+            serverMessage(10, content: 'no', senderId: 2, createdAt: base),
+          ],
+          localMessages: [local],
+        ),
+        hasLength(1),
+      );
+      expect(
+        reconcileLocalMessages(
+          serverMessages: [
+            serverMessage(10, content: 'ok', senderId: 1, createdAt: base),
+          ],
+          localMessages: [local],
+        ),
+        hasLength(1),
+      );
+      expect(
+        reconcileLocalMessages(
+          serverMessages: [
+            serverMessage(
+              10,
+              content: 'ok',
+              senderId: 2,
+              createdAt: base.add(const Duration(seconds: 301)),
+            ),
+          ],
+          localMessages: [local],
+        ),
+        hasLength(1),
+      );
+    });
+
+    test('精确匹配与模糊匹配可分别消费不同的本地消息', () {
+      final first = localMessage(
+        'c-1',
+        content: 'ok',
+        senderId: 2,
+        createdAt: base,
+      );
+      final second = localMessage(
+        'c-2',
+        content: 'ok',
+        senderId: 2,
+        createdAt: base.add(const Duration(seconds: 60)),
+      );
+
+      final kept = reconcileLocalMessages(
+        serverMessages: [
+          serverMessage(
+            10,
+            clientId: 'c-2',
+            content: 'ok',
+            senderId: 2,
+            createdAt: base.add(const Duration(seconds: 61)),
+          ),
+          serverMessage(
+            11,
+            content: 'ok',
+            senderId: 2,
+            createdAt: base.add(const Duration(seconds: 1)),
+          ),
+        ],
+        localMessages: [first, second],
+      );
+
+      expect(kept, isEmpty);
+    });
+
+    test('多条本地消息与少量服务端消息：每条服务端最多消费一条', () {
+      final locals = [
+        localMessage(
+          'c-1',
+          content: 'ok',
+          senderId: 2,
+          createdAt: base,
+        ),
+        localMessage(
+          'c-2',
+          content: 'ok',
+          senderId: 2,
+          createdAt: base.add(const Duration(seconds: 1)),
+        ),
+        localMessage(
+          'c-3',
+          content: 'ok',
+          senderId: 2,
+          createdAt: base.add(const Duration(seconds: 2)),
+        ),
+      ];
+      final servers = [
+        serverMessage(
+          10,
+          content: 'ok',
+          senderId: 2,
+          createdAt: base.add(const Duration(seconds: 1)),
+        ),
+        serverMessage(
+          11,
+          content: 'ok',
+          senderId: 2,
+          createdAt: base.add(const Duration(seconds: 2)),
+        ),
+      ];
+
+      final kept = reconcileLocalMessages(
+        serverMessages: servers,
+        localMessages: locals,
+      );
+
+      expect(kept, hasLength(1));
+      expect(kept.single.clientId, 'c-1');
     });
   });
 }
