@@ -3,6 +3,8 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -150,7 +152,19 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
-	return json.NewDecoder(r.Body).Decode(dst)
+	decoder := json.NewDecoder(r.Body)
+	if err := decoder.Decode(dst); err != nil {
+		return err
+	}
+	// The body must be exactly one JSON document. Trailing whitespace is fine;
+	// anything else (a second document, stray characters) is invalid.
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return fmt.Errorf("request body must contain a single JSON document")
+		}
+		return fmt.Errorf("unexpected content after JSON body: %w", err)
+	}
+	return nil
 }
 
 func (s *Server) fillOnline(users []model.UserPublic) {

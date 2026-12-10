@@ -96,6 +96,29 @@ func (e *testEnv) do(method, path, token string, body any) (int, []byte) {
 	return resp.StatusCode, data
 }
 
+// doRaw sends a hand-written body so tests can exercise malformed JSON.
+func (e *testEnv) doRaw(method, path, token, rawBody string) (int, []byte) {
+	e.t.Helper()
+	req, err := http.NewRequest(method, e.baseURL+path, strings.NewReader(rawBody))
+	if err != nil {
+		e.t.Fatalf("build raw request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := e.client.Do(req)
+	if err != nil {
+		e.t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		e.t.Fatalf("read response: %v", err)
+	}
+	return resp.StatusCode, data
+}
+
 func decodeBody[T any](t *testing.T, data []byte) T {
 	t.Helper()
 	var value T
@@ -458,6 +481,80 @@ func TestRegisterValidationAndDuplicate(t *testing.T) {
 	if me.User.ID != resp.User.ID || me.User.Username != "dave_1" || me.User.Online {
 		t.Fatalf("unexpected /api/me: %+v", me.User)
 	}
+}
+
+func TestJSONBodyRejectsTrailingContent(t *testing.T) {
+	env := newTestEnv(t)
+	alice := env.register("alice", "Alice")
+	bob := env.register("bob", "Bob")
+
+	t.Run("register trailing document", func(t *testing.T) {
+		status, body := env.doRaw(http.MethodPost, "/api/auth/register", "",
+			`{"username":"tailuser","password":"123456","nickname":"Tail"}{"extra":1}`)
+		expectError(t, status, body, http.StatusBadRequest, "INVALID_REQUEST")
+
+		// Retrying the same payload without the tail must still succeed, proving
+		// the rejected request created no user.
+		status, body = env.do(http.MethodPost, "/api/auth/register", "", map[string]any{
+			"username": "tailuser", "password": "123456", "nickname": "Tail",
+		})
+		if status != http.StatusCreated {
+			t.Fatalf("valid register after rejected tail: status = %d (body: %s)", status, body)
+		}
+	})
+
+	t.Run("register trailing garbage", func(t *testing.T) {
+		status, body := env.doRaw(http.MethodPost, "/api/auth/register", "",
+			`{"username":"garbageuser","password":"123456","nickname":"Garbage"}garbage`)
+		expectError(t, status, body, http.StatusBadRequest, "INVALID_REQUEST")
+	})
+
+	t.Run("login trailing document", func(t *testing.T) {
+		status, body := env.doRaw(http.MethodPost, "/api/auth/login", "",
+			`{"username":"alice","password":"123456"}{"x":1}`)
+		expectError(t, status, body, http.StatusBadRequest, "INVALID_REQUEST")
+	})
+
+	t.Run("login accepts trailing whitespace", func(t *testing.T) {
+		status, body := env.doRaw(http.MethodPost, "/api/auth/login", "",
+			"{\"username\":\"alice\",\"password\":\"123456\"}\n\t ")
+		if status != http.StatusOK {
+			t.Fatalf("valid body with trailing whitespace: status = %d (body: %s)", status, body)
+		}
+	})
+
+	t.Run("dm trailing document creates nothing", func(t *testing.T) {
+		before := len(env.listConversations(alice.Token))
+		status, body := env.doRaw(http.MethodPost, "/api/conversations/dm", alice.Token,
+			fmt.Sprintf(`{"userId":%d}{"x":1}`, bob.ID))
+		expectError(t, status, body, http.StatusBadRequest, "INVALID_REQUEST")
+		if after := len(env.listConversations(alice.Token)); after != before {
+			t.Fatalf("conversations after rejected dm = %d, want %d", after, before)
+		}
+		if convID := env.createDM(alice.Token, bob.ID); convID == 0 {
+			t.Fatal("valid dm stopped working")
+		}
+	})
+
+	t.Run("group trailing document creates nothing", func(t *testing.T) {
+		before := countGroups(env.listConversations(alice.Token))
+		status, body := env.doRaw(http.MethodPost, "/api/conversations/group", alice.Token,
+			fmt.Sprintf(`{"name":"TailGroup","memberIds":[%d]}{"x":1}`, bob.ID))
+		expectError(t, status, body, http.StatusBadRequest, "INVALID_REQUEST")
+		if after := countGroups(env.listConversations(alice.Token)); after != before {
+			t.Fatalf("groups after rejected request = %d, want %d", after, before)
+		}
+	})
+}
+
+func countGroups(conversations []conversationDTO) int {
+	count := 0
+	for _, conv := range conversations {
+		if conv.Type == "group" {
+			count++
+		}
+	}
+	return count
 }
 
 func TestLogin(t *testing.T) {
