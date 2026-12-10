@@ -1,8 +1,9 @@
-# mini-chat 通信协议 v1.1
+# mini-chat 通信协议 v1.2
 
 - 日期：2026-12-10
 - 适用范围：`server/` 后端与 `app/` Flutter 客户端
 - 本文件是前后端唯一契约。实现与本文不一致时以本文为准；确需变更必须先更新本文。
+- v1.2 变更：明确 `clientId` 为发送者维度的幂等键；服务端按 `(senderId, clientId)` 去重；客户端消解同时限定 `senderId`。
 - v1.1 变更：`Message` 对象增加 `clientId`，服务端持久化并在 REST 历史与 WS 广播中返回，供客户端精确消解乐观消息。
 
 ## 1. 通用约定
@@ -44,7 +45,7 @@
 | `nickname` | 去除首尾空格后 1–20 字符 |
 | 群名 `name` | 去除首尾空格后 1–30 字符 |
 | 消息 `content` | 去除首尾空格后 1–2000 字符 |
-| `clientId` | 非空字符串，≤ 64 字符，客户端生成（推荐 UUID） |
+| `clientId` | 非空字符串，≤ 64 字符，客户端生成（推荐 UUID）。同一发送者内唯一，作为消息发送的幂等键，不得跨会话复用 |
 
 服务端对字符串统一做 trim 后再校验与存储。
 
@@ -83,7 +84,7 @@
 ```
 
 - MVP 只支持 `type = "text"`。
-- `clientId`：发送方通过 WS `message.send` 提交的幂等标识。服务端将其持久化，并在 REST 历史消息与 WS 广播中返回；历史数据或非客户端来源的消息可能为 `null`。
+- `clientId`：发送方通过 WS `message.send` 提交的幂等标识。服务端按 `(senderId, clientId)` 去重并持久化，同一键重复发送不会产生新消息；REST 历史消息与 WS 广播都会返回该字段；历史数据或非客户端来源的消息可能为 `null`。
 - WS `message.new` 顶层的 `clientId` 与 `message.clientId` 相同（兼容旧客户端），客户端应优先使用 `message.clientId`。
 - `senderNickname`、`senderAvatarColor` 为服务端冗余填充，便于客户端直接渲染。
 
@@ -316,7 +317,10 @@ ws://<host>:8787/ws?token=<jwt>
 ```
 
 - 校验：是会话成员；content 满足 1.2；clientId 合法。
-- 服务端先写入 SQLite，再分配自增消息 id，然后向会话内所有在线成员广播 `message.new`。
+- 服务端按 `(senderId, clientId)` 查找已有消息：
+  - 不存在：写入 SQLite（含 `client_id`），分配自增消息 id，然后向会话内所有在线成员广播 `message.new`。
+  - 已存在且属于同一会话：**不新建、不向其他成员重复广播**；只向发送者的在线连接回发 `message.new`（消息体为已存在的记录，`clientId` 相同），用于确认丢失后的重试。
+  - 已存在但属于其他会话：返回 `error`，`code = INVALID_REQUEST`（clientId 不得跨会话复用），不落库。
 - 发送失败只回 `error`，不落库。
 
 心跳：
@@ -338,7 +342,7 @@ ws://<host>:8787/ws?token=<jwt>
   2. 对当前打开的会话，按已有最大消息 id 补拉（用 `beforeId` 分页拉取缺失区间，或直接拉最新一页后按 id 去重）；
   3. 按消息 `id` 去重，按 `id` 升序渲染。
 - 自己发出的消息若在断线期间未收到确认，重连后以服务端历史为准。
-- 消解本地 pending 消息时，优先用 `message.clientId` 与服务端历史做精确匹配（每条服务端消息最多消费一条本地消息）。仅当历史消息的 `clientId` 为 `null`（旧数据）时，才退化为“同发送者 + 同内容 + 5 分钟内”的一对一近似匹配；不得让带 `clientId` 的本地消息匹配 `clientId` 为 `null` 的历史消息。
+- 消解本地 pending 消息时，按 `(senderId, clientId)` 与服务端历史做精确匹配（本地 pending 的发送者必须是当前用户；每条服务端消息最多消费一条本地消息）。仅当历史消息的 `clientId` 为 `null`（旧数据）时，才退化为“同发送者 + 同内容 + 5 分钟内”的一对一近似匹配；不得让带 `clientId` 的本地消息匹配 `clientId` 为 `null` 的历史消息，也不得匹配不同 `senderId` 的消息。
 
 ## 5. 数据模型（SQLite）
 
@@ -381,9 +385,13 @@ messages (
 
 CREATE INDEX idx_messages_conversation_id ON messages(conversation_id, id);
 CREATE INDEX idx_members_user ON conversation_members(user_id);
+CREATE UNIQUE INDEX idx_messages_sender_client
+  ON messages(sender_id, client_id) WHERE client_id IS NOT NULL;
 ```
 
-服务启动时自动建表；启用 `PRAGMA journal_mode = WAL` 与 `PRAGMA foreign_keys = ON`。对已有数据库，启动时须检测并执行 `ALTER TABLE messages ADD COLUMN client_id TEXT`（仅在列不存在时）。
+服务启动时自动建表；启用 `PRAGMA journal_mode = WAL` 与 `PRAGMA foreign_keys = ON`。对已有数据库，启动时须检测并执行 `ALTER TABLE messages ADD COLUMN client_id TEXT`（仅在列不存在时），随后建立 `(sender_id, client_id)` 唯一索引。
+
+迁移不得删除用户消息：若旧库存在重复 `(sender_id, client_id)` 导致唯一索引无法建立，记录警告并跳过该索引，但写入路径仍须用事务/查找保证幂等。
 
 ## 6. 服务端配置
 
