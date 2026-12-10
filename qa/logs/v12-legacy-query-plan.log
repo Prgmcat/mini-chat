@@ -1,0 +1,2 @@
+legacy_dup_no_index [(5, 0, 0, 'SEARCH u USING INTEGER PRIMARY KEY (rowid=?)'), (9, 0, 0, 'SCAN m')]
+clean_with_unique_index [(6, 0, 0, 'SEARCH m USING INDEX idx_messages_sender_client (sender_id=? AND client_id=?)'), (15, 0, 0, 'SEARCH u USING INTEGER PRIMARY KEY (rowid=?)')]

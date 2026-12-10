@@ -1,0 +1,16 @@
+=== RUN   TestMessageSendIdempotentSameClientID
+--- PASS: TestMessageSendIdempotentSameClientID (0.15s)
+=== RUN   TestMessageSendSameClientIDDifferentSenders
+--- PASS: TestMessageSendSameClientIDDifferentSenders (0.16s)
+=== RUN   TestMessageSendClientIDAcrossConversationsRejected
+--- PASS: TestMessageSendClientIDAcrossConversationsRejected (0.21s)
+PASS
+ok  	mini-chat/server/internal/httpapi	2.871s
+=== RUN   TestOpenAddsClientIDColumnAndUniqueIndex
+--- PASS: TestOpenAddsClientIDColumnAndUniqueIndex (0.05s)
+=== RUN   TestOpenSkipsUniqueIndexWhenLegacyDuplicatesExist
+2026/12/10 16:56:10 WARN: skipping unique index idx_messages_sender_client: existing messages contain duplicate (sender_id, client_id) pairs; application-level idempotency remains active: constraint failed: UNIQUE constraint failed: messages.sender_id, messages.client_id (2067)
+2026/12/10 16:56:10 WARN: skipping unique index idx_messages_sender_client: existing messages contain duplicate (sender_id, client_id) pairs; application-level idempotency remains active: constraint failed: UNIQUE constraint failed: messages.sender_id, messages.client_id (2067)
+--- PASS: TestOpenSkipsUniqueIndexWhenLegacyDuplicatesExist (0.07s)
+PASS
+ok  	mini-chat/server/internal/store	1.746s

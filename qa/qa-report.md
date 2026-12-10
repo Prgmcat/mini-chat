@@ -1,7 +1,7 @@
 # mini-chat MVP 独立 QA 测试报告
 
 - 日期：2026-12-10
-- 测试分支 / commit：`Prgmcat/qa`；初始测试基于 `3ce6f06`，P2 修复复核更新到 `cb00a56`（见 §8），协议 v1.1 残余 P2 根除复核更新到 `41e88d2`（见 §9）
+- 测试分支 / commit：`Prgmcat/qa`；初始测试基于 `3ce6f06`，P2 修复复核更新到 `cb00a56`（见 §8），协议 v1.1 残余 P2 根除复核更新到 `41e88d2`（见 §9），协议 v1.2 幂等与 sender 限定复核更新到 `eba2575`（见 §10）
 - 初始基线包含：`4d4f2ee`、`4e67d38`、`3ce6f06`；复核包含：`ab0185e`、`2194db1`、`cb00a56`
 - 工作区：`C:\Users\Prgmcat\orca\workspaces\mini-chat\qa`（独立 worktree）
 - 被测范围：`server/` Go 后端、`app/` Flutter 客户端、`docs/protocol.md` 契约一致性
@@ -317,8 +317,8 @@
 ### 9.3 新观察与遗留限制（均非阻塞）
 
 1. **旧历史无 clientId 的保守行为（协议已定义）**：旧行 `clientId=null`，带 clientId 的新 pending 不会被模糊消解，保留为 pending/failed。若该 pending 实际已被旧服务端落库但 ack 丢失，用户重试可能产生重复消息；只影响升级窗口，属协议 v1.1 接受的保守策略。
-2. **精确匹配未绑定发送者（加固建议）**：`mergeMessages`/`reconcileLocalMessages` 仅按 clientId 匹配，不校验 `senderId`。同会话成员（或客户端 bug）复用某个 pending 的 clientId 时，接收端会移除该 pending；正常 UUID 碰撞概率可忽略。独立脚本已确认该行为（`qa/logs/v11-reconcile-check.log` 新观察）。建议本地消解时要求 `senderId` 一致。
-3. **服务端不强制 clientId 唯一/幂等**：同一 clientId 连续发送两次会产生两条消息（本次探针 ids 41/42，未去重）；客户端重试复用 clientId，ack 丢失后可能产生重复历史。协议称其为“幂等标识”，建议明确仅为客户端消解用途，或按 `(sender_id, client_id)` 做服务端去重并返回既有消息。证据：`qa/logs/v11-idempotency-probe.log`。
+2. **精确匹配未绑定发送者（加固建议）**：`mergeMessages`/`reconcileLocalMessages` 仅按 clientId 匹配，不校验 `senderId`。同会话成员（或客户端 bug）复用某个 pending 的 clientId 时，接收端会移除该 pending；正常 UUID 碰撞概率可忽略。独立脚本已确认该行为（`qa/logs/v11-reconcile-check.log` 新观察）。建议本地消解时要求 `senderId` 一致。→ 已由协议 v1.2 修复，复核见 §10。
+3. **服务端不强制 clientId 唯一/幂等**：同一 clientId 连续发送两次会产生两条消息（本次探针 ids 41/42，未去重）；客户端重试复用 clientId，ack 丢失后可能产生重复历史。协议称其为“幂等标识”，建议明确仅为客户端消解用途，或按 `(sender_id, client_id)` 做服务端去重并返回既有消息。证据：`qa/logs/v11-idempotency-probe.log`。→ 已由协议 v1.2 修复，复核见 §10。
 4. **迁移并发**：迁移通过“查列 → ALTER TABLE”，若两个服务进程同时对旧库启动，存在重复 ALTER 的竞态；单实例启动无问题。本次未测试并发启动，记为部署注意项。
 
 ### 9.4 复核结论
@@ -336,3 +336,77 @@
 - `qa/logs/v11-flutter-test.log`、`qa/logs/v11-app-focused-tests.log`、`qa/logs/v11-flutter-analyze.log`
 - `qa/logs/v11-reconcile-check.log`、`qa/logs/v11-idempotency-probe.log`
 - 复核脚本：`qa/scripts/v11-server-verify.mjs`、`qa/scripts/v11-reconcile-check.dart`、`qa/scripts/v11-idempotency-probe.mjs`
+
+## 10. 协议 v1.2 幂等与 sender 限定复核（2026-12-10，基于 `eba2575`）
+
+- 复核对象：`c0e059e`（协议 v1.2）、`90241cb`（server 幂等）、`1dad87b`（app sender 限定），集成为 `eba2575`。
+- 工作树：执行 `git merge --ff-only main`，成功快进到 `eba2575`。
+- 环境：Go 1.27.0 / Flutter 3.16.8 / Dart 3.2.5 / Node 24.14.1；临时 DB + `18791`/`18792`，`JWT_SECRET=qa-secret`；未启动 GUI，未触碰 `8787`。
+
+### 10.1 服务端幂等实测
+
+| 验证项 | 结果 | 证据 |
+| --- | --- | --- |
+| 同一会话、同一 clientId 连发两次：数据库只有一条记录、message id 相同 | pass | `qa/logs/v12-server-live-test.log`、`qa/logs/v12-db-clean.log` |
+| 发送者两个连接各收到两次 `message.new`（首次广播 + 重试确认） | pass（a1=2, a2=2） | 同上 |
+| 其他成员 bob / carol 只收到一次广播，重试不再广播 | pass（各 1 次） | 同上 |
+| 相同内容、不同 clientId：两条记录、id 不同 | pass | 同上 |
+| 不同发送者使用相同 clientId：两条记录、sender 不同、id 不同 | pass | 同上 |
+| 同一 clientId 跨会话：第二次 `error INVALID_REQUEST`，不落库、不广播 | pass | 同上 |
+| 同 key 不同内容重试：返回已存 id/内容（首写生效），不新增记录 | pass | 同上 |
+| 干净库建立 `(sender_id, client_id) WHERE client_id IS NOT NULL` 唯一索引 | pass | `qa/logs/v12-db-clean.log`（index unique=1） |
+| 旧库含重复 `(sender_id, client_id)`：启动不崩溃、不删数据、跳过唯一索引、告警 | pass（5 行保留，索引缺失，WARN 日志） | `qa/logs/v12-server-legacy-1.log`、`qa/logs/v12-legacy-setup.log` |
+| 旧库重复时应用层幂等仍生效：返回最早消息 id/内容，不新增记录 | pass 4/4 | `qa/logs/v12-server-legacy-test1.log` |
+| 二次启动仍幂等：再次 WARN、无崩溃、数据不变、索引仍跳过；应用层幂等仍生效 | pass 4/4（行数 5→5） | `qa/logs/v12-server-legacy-2.log`、`qa/logs/v12-legacy-after-start2.log`、`qa/logs/v12-server-legacy-test2.log` |
+| 新增 5 个 Go 测试（3 个 HTTP + 2 个 store） | pass 5/5 | `qa/logs/v12-go-idempotency-tests.log` |
+| `go test -count=1 ./...` | pass | `qa/logs/v12-go-test.log` |
+| `scripts/smoke.mjs`（fresh DB） | pass 39/39 | `qa/logs/v12-smoke.log` |
+
+### 10.2 客户端 sender 限定
+
+| 验证项 | 结果 | 证据 |
+| --- | --- | --- |
+| 全量 `flutter test` | pass 79/79 | `qa/logs/v12-flutter-test.log` |
+| `message_merge_test` + `realtime_event_test` + `models_test` | pass 38/38 | `qa/logs/v12-app-focused-tests.log` |
+| `flutter analyze` | 0 issue | `qa/logs/v12-flutter-analyze.log` |
+| 独立 Dart 复核（不依赖 app/test） | pass 17/17，1 项观察 | `qa/logs/v12-reconcile-check.log` |
+
+独立复核关键场景：
+
+- 服务端消息 `clientId` 相同但 `senderId` 不同 → 不消费本地 pending（`mergeMessages` 与 `reconcileLocalMessages` 均保留）。
+- 同 `senderId` + 同 `clientId` → 正确消解/替换为已发送；内容不同时也按幂等键消解并显示服务端首写内容。
+- 多条本地消息中仅同 sender+clientId 的一条被消费；服务端同 key 不同 sender 的多条消息中只消费自己的。
+- `mergeMessages` 的本地去重也按 `(senderId, clientId)`：同 key 不同 sender 的本地消息都保留；同 sender+key 的状态更新覆盖旧值。
+- 旧数据模糊匹配仍限定同发送者；不同发送者的相同文本不匹配。
+- 原残余 P2（同 sender、历史 `clientId=A` + 新 pending `clientId=B`）仍保持修复，B 保留。
+- 断线补拉形态：自己的 A 被消解，他人同 key 的 B 不影响自己的 B，未落库项保留 failed。
+
+### 10.3 新发现与遗留风险
+
+1. **旧库重复导致 `(sender_id, client_id)` 索引持续缺失（直到清理重复数据），消息发送查询退化为全表扫描（P2 性能风险，仅旧库）**：
+   - `ensureClientIDIndex` 在唯一索引创建失败后只记录 WARN 并跳过，没有建立可容忍重复的非唯一索引。
+   - 查询计划对比：干净库为 `SEARCH m USING INDEX idx_messages_sender_client`；旧库重复时为 `SCAN m`。`CreateMessageIdempotent` 每次发送都执行该查找，消息量大时会线性变慢。
+   - 建议：唯一索引失败时补建非唯一索引（如 `idx_messages_sender_client_lookup`，同样 `WHERE client_id IS NOT NULL`），既保留数据又保持查找性能；或在运维层清理重复后重启建唯一索引。
+   - 证据：`qa/logs/v12-legacy-query-plan.log`。
+2. **旧库重复数据导致每次启动都告警，且索引不会自动恢复**：这是任务已预期的行为（不删数据优先）；需运维清理重复 `(sender_id, client_id)` 后重启才能建立唯一索引。告警不会影响启动与正确性。
+3. **旧库重复跨会话时可预期边界**：应用层幂等按 `id ASC` 返回最早记录；若历史上同一 `(sender_id, client_id)` 分布在多个会话，重试可能命中最早会话，进而在目标会话返回 `INVALID_REQUEST`。属旧数据异常场景，建议清理。
+4. **多进程并发**：单进程通过 `MaxOpenConns(1)` 串行化；旧库无唯一索引时，两个服务进程并发发送同一新 key 理论上可能都插入成功。单实例部署无此问题；记录为多实例部署注意项。
+5. **幂等键不包含 content（协议定义）**：同 key 携带不同内容重试返回首次内容，客户端应展示服务端返回值；本次独立复现符合协议语义，不是缺陷。
+
+### 10.4 复核结论
+
+- **服务端幂等已确认**：同 key 一条记录/同一 id、发送者两个连接各两次确认、其他成员一次广播；同内容不同 key 与不同发送者同 key 均两条；跨会话复用 `INVALID_REQUEST` 且不落库；旧库重复时数据不删、索引跳过、应用层幂等仍生效且二次启动稳定。
+- **客户端 sender 限定已确认**：精确消解与本地去重均按 `(senderId, clientId)`；不同 sender 同 key 不互相消费；旧数据模糊匹配仍限定同 sender；原残余 P2 保持修复。
+- 未发现 P0/P1 或功能正确性回归；新增一项 **P2 性能遗留风险**：旧库存在重复时缺少 `(sender_id, client_id)` 索引，发送路径全表扫描，建议补建非唯一索引或清理数据。基线 `go test`、smoke 39/39、`flutter test` 79、`analyze` 均通过，发布结论不变。
+
+### 10.5 复核证据文件
+
+- `qa/logs/v12-seed.log`、`qa/logs/v12-smoke-seed.log`、`qa/logs/v12-smoke-server.log`、`qa/logs/v12-smoke.log`
+- `qa/logs/v12-server-live.log`、`qa/logs/v12-server-live-test.log`、`qa/logs/v12-db-clean.log`
+- `qa/logs/v12-legacy-setup.log`、`qa/logs/v12-server-legacy-1.log`、`qa/logs/v12-server-legacy-2.log`
+- `qa/logs/v12-legacy-after-start1.log`、`qa/logs/v12-legacy-after-start2.log`
+- `qa/logs/v12-server-legacy-test1.log`、`qa/logs/v12-server-legacy-test2.log`、`qa/logs/v12-legacy-query-plan.log`
+- `qa/logs/v12-go-idempotency-tests.log`、`qa/logs/v12-go-test.log`
+- `qa/logs/v12-flutter-test.log`、`qa/logs/v12-app-focused-tests.log`、`qa/logs/v12-flutter-analyze.log`
+- `qa/logs/v12-reconcile-check.log`
+- 复核脚本：`qa/scripts/v12-server-verify.mjs`、`qa/scripts/v12-reconcile-check.dart`
