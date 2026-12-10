@@ -41,9 +41,16 @@ mini-chat/
 
 ```sh
 cd server
-go run ./cmd/seed      # 幂等创建演示账号
-go run ./cmd/server    # 默认监听 :8787，数据库 server/data/mini-chat.db
+go run ./cmd/seed                    # 幂等创建演示账号（一次性）
+
+# 先构建到固定路径，再运行
+go build -o bin/mini-chat-server.exe ./cmd/server
+./bin/mini-chat-server.exe           # Windows PowerShell/CMD: .\bin\mini-chat-server.exe
 ```
+
+> **Windows 提示**：`go run` 会把二进制编译到临时目录，每次路径都不同，Windows 防火墙会按可执行文件路径反复询问网络授权。建议按上面的方式先 `go build` 到固定路径，首次允许后不再重复提示。
+>
+> 生产/局域网部署可继续用 `go run ./cmd/server` 或直接运行构建产物；`server/bin/` 已被 `.gitignore` 忽略。
 
 首次启动会自动建表。可用环境变量覆盖配置：
 

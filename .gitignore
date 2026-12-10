@@ -52,3 +52,6 @@ server/data/
 .DS_Store
 Thumbs.db
 *.swp
+
+# Stable server binary (avoids Windows Firewall re-prompts)
+server/bin/
