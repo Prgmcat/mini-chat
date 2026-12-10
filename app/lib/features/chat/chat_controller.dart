@@ -87,6 +87,28 @@ class ChatController extends StateNotifier<ChatState> {
   bool _started = false;
   bool _everLoaded = false;
   bool _shuttingDown = false;
+  bool _attached = true;
+
+  /// 聊天页当前是否仍在树上（用于忽略页面卸载后的实时事件）。
+  bool get isAttached => _attached;
+
+  /// 聊天页重新可见时调用；补拉离开期间可能错过的消息。
+  void attach() {
+    if (!mounted || _attached) return;
+    _attached = true;
+    if (_everLoaded) {
+      _syncAfterReconnect();
+    }
+  }
+
+  /// 聊天页从树上移除时调用。只修改普通字段，不触发 provider 通知。
+  void detach() {
+    _attached = false;
+    for (final timer in _ackTimers.values) {
+      timer.cancel();
+    }
+    _ackTimers.clear();
+  }
 
   ApiClient get _api => _ref.read(apiClientProvider);
   int get _currentUserId => _ref.read(sessionProvider).userId;
@@ -207,7 +229,9 @@ class ChatController extends StateNotifier<ChatState> {
   }
 
   void onRealtimeMessage(ChatMessage message) {
-    if (!mounted || message.conversationId != conversationId) return;
+    if (!_attached || !mounted || message.conversationId != conversationId) {
+      return;
+    }
     state = state.copyWith(
       messages: mergeMessages(state.messages, <ChatMessage>[message]),
     );
@@ -222,7 +246,7 @@ class ChatController extends StateNotifier<ChatState> {
 
   void onRealtimeError(RealtimeError error) {
     final clientId = error.clientId;
-    if (!mounted || clientId == null) return;
+    if (!_attached || !mounted || clientId == null) return;
     final local = _findLocal(clientId);
     if (local == null) return;
     _ackTimers.remove(clientId)?.cancel();
@@ -230,7 +254,7 @@ class ChatController extends StateNotifier<ChatState> {
   }
 
   void onConnectionChanged(WsConnectionStatus status) {
-    if (!mounted) return;
+    if (!_attached || !mounted) return;
     if (status == WsConnectionStatus.connected && _everLoaded) {
       _syncAfterReconnect();
     }
@@ -259,7 +283,7 @@ class ChatController extends StateNotifier<ChatState> {
         guard++;
       }
 
-      if (!mounted) return;
+      if (!_attached || !mounted) return;
       state = state.copyWith(
         messages: mergeMessages(state.messages, collected),
       );
@@ -307,7 +331,7 @@ class ChatController extends StateNotifier<ChatState> {
   }
 
   Future<void> _markRead(int messageId) async {
-    if (!mounted) return;
+    if (!_attached || !mounted) return;
     _ref.read(conversationsProvider.notifier).markReadLocally(conversationId);
     try {
       await _api.markRead(conversationId, messageId);

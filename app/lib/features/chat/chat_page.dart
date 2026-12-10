@@ -25,7 +25,9 @@ class ChatPage extends ConsumerStatefulWidget {
 
 class _ChatPageState extends ConsumerState<ChatPage> {
   final ScrollController _scrollController = ScrollController();
-  StateController<int?>? _activeController;
+  ActiveConversationController? _activeController;
+  ChatController? _chatController;
+  bool _enterScheduled = false;
 
   @override
   void initState() {
@@ -36,30 +38,46 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_activeController == null) {
-      final controller = ref.read(activeConversationProvider.notifier);
-      _activeController = controller;
+    _activeController ??= ref.read(activeConversationProvider.notifier);
+    if (!_enterScheduled) {
+      _enterScheduled = true;
+      final controller = _activeController!;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        controller.state = widget.conversationId;
+        controller.enter(widget.conversationId);
       });
     }
   }
 
   @override
+  void deactivate() {
+    // 页面离开树（pop / 被替换）时立即停止处理实时消息；
+    // 只修改普通字段，不触发 provider 通知，因此可安全地在 deactivate 阶段调用。
+    _chatController?.detach();
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    // 重新激活时刷新引用，避免 provider 在 deactivate 期间被重建后操作旧实例。
+    final controller =
+        ref.read(chatControllerProvider(widget.conversationId).notifier);
+    _chatController = controller;
+    controller.attach();
+  }
+
+  @override
   void dispose() {
+    _chatController?.detach();
     _scrollController.removeListener(_handleScroll);
     _scrollController.dispose();
     final activeController = _activeController;
-    if (activeController != null &&
-        activeController.state == widget.conversationId) {
-      // Modifying a provider during dispose is not allowed (the widget tree is
-      // still being torn down). Clear it after the current frame instead, and
-      // only if no other chat page has claimed the slot in the meantime.
+    if (activeController != null) {
+      // dispose 阶段不能修改 provider（此时 element 已 defunct）；延迟到帧末，
+      // leave 只移除自身 id，不会误清后进入的会话。
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (activeController.state == widget.conversationId) {
-          activeController.state = null;
-        }
+        activeController.leave(widget.conversationId);
       });
     }
     super.dispose();
@@ -110,6 +128,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(chatControllerProvider(widget.conversationId));
+    _chatController =
+        ref.read(chatControllerProvider(widget.conversationId).notifier);
     final session = ref.watch(sessionProvider);
     final presence = ref.watch(presenceProvider);
     final me = session.userId;
